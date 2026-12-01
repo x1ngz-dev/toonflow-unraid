@@ -2,7 +2,6 @@ name: Build Toonflow on upstream releases
 
 on:
   schedule:
-    # Check the upstream stable release once a day.
     - cron: "23 3 * * *"
   workflow_dispatch:
     inputs:
@@ -112,8 +111,19 @@ jobs:
           bash -n custom/scripts/apply-unraid-patches.sh
           bash -n custom/docker-entrypoint.sh
           grep -Fq 'cryptoRandomUUIDPolyfill' source/apps/web/src/main.ts
+          grep -Fq 'sha256Hex(encoder.encode' source/apps/web/src/pages/workspace/panels/canvas/canvasQueries.ts
           grep -Fq 'exec gosu bun' source/docker-entrypoint.sh
-          echo "Unraid LAN HTTP and bind-mount permission fixes applied."
+          echo "Unraid LAN HTTP, Canvas digest, and bind-mount permission fixes applied."
+
+      - name: Set up Bun for crypto regression tests
+        if: steps.decision.outputs.build == 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Test SHA-256 fallback against Node crypto
+        if: steps.decision.outputs.build == 'true'
+        run: bun run custom/scripts/test-crypto-sha256.ts
 
       - name: Set up Docker Buildx
         if: steps.decision.outputs.build == 'true'
