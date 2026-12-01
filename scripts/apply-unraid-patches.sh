@@ -53,7 +53,7 @@ new = '''    const key = await sha256Hex(encoder.encode(JSON.stringify([name, fi
     signal.throwIfAborted();'''
 
 if sha_import not in source:
-    source = sha_import + "\\n" + source
+    source = sha_import + "\n" + source
 if old in source:
     source = source.replace(old, new, 1)
 elif 'await sha256Hex(encoder.encode(JSON.stringify([name, filters, metadata, permissions])))' not in source:
