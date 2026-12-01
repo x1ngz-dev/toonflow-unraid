@@ -116,7 +116,29 @@ These mappings keep application data and workspace files outside the container s
 
 **Important:** The Workspaces mapping is nested under the `/app/data` container path. Keep both mappings as shown if you want to use the same directory layout.
 
-### 4. Start Toonflow
+### 4. Trusted networks for plugin management (optional)
+
+By default, tool/plugin configuration remains restricted to Toonflow's original local-management check. To allow a private Unraid deployment to manage built-in tool settings from selected LAN or Tailscale clients, add this environment variable in the Unraid Docker template:
+
+| Setting | Value |
+|---|---|
+| Name | `TOONFLOW_TRUSTED_NETWORKS` |
+| Key | `TOONFLOW_TRUSTED_NETWORKS` |
+| Example Value | `192.168.1.0/24,100.101.102.103/32` |
+
+The value is a comma-separated list of IPv4 or IPv6 CIDR networks. Replace the example LAN subnet with your actual home subnet. Replace `100.101.102.103/32` with the Tailscale IP address of each device that should be allowed to manage tools. Use `/32` for one IPv4 device; add multiple addresses separated by commas when needed.
+
+For convenience, a broader Tailscale CGNAT range such as `100.64.0.0/10` can be used, but it is much broader than a single tailnet device address. Prefer specific Tailscale device IPs or a narrowly scoped subnet whenever possible.
+
+Leave the variable unset or empty to keep the original local-only behavior. Changes require recreating/restarting the container.
+
+**Security notes**
+- This setting grants tool configuration access, including the ability to save API keys. Only list networks/devices you trust.
+- The permission check uses the TCP peer address seen by the Toonflow container and does not trust client-supplied forwarding headers. If you put a reverse proxy or another network layer in front of Toonflow, verify which source address reaches the container before relying on this setting.
+- Keep Toonflow private. This setting is not a substitute for authentication, firewall rules, Tailscale ACLs, or safe network design, and must not be used to expose the service to the public internet.
+- The existing same-origin check and multi-tenant restrictions remain in place. This setting only broadens the trusted source-network check for tool configuration; it does not make arbitrary remote clients trusted.
+
+### 5. Start Toonflow
 
 Click **Apply** and wait for the image to download and the container to start.
 
