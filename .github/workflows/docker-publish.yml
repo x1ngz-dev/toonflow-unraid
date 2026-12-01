@@ -78,15 +78,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -f source/apps/web/src/main.ts
-          test ! -e source/apps/web/src/lib/cryptoRandomUUIDPolyfill.ts
-
-          git -C source apply --check custom/patches/lan-http-crypto.patch
-          git -C source apply custom/patches/lan-http-crypto.patch
-
-          grep -Fq 'import "@/lib/cryptoRandomUUIDPolyfill";' source/apps/web/src/main.ts
-          grep -Fq 'globalThis.crypto.getRandomValues(bytes)' source/apps/web/src/lib/cryptoRandomUUIDPolyfill.ts
-          grep -Fq 'RFC 4122 version 4 UUID' source/apps/web/src/lib/cryptoRandomUUIDPolyfill.ts
+          bash custom/scripts/apply-unraid-patches.sh source
 
           # Dockerfile and ignore rules are maintained in this Unraid fork.
           cp custom/Dockerfile source/Dockerfile
