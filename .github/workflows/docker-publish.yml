@@ -96,7 +96,9 @@ jobs:
           cp custom/Dockerfile source/Dockerfile
           cp custom/.dockerignore source/.dockerignore
           cp custom/docker-entrypoint.sh source/docker-entrypoint.sh
-          test -x custom/scripts/apply-unraid-patches.sh
+          test -f custom/scripts/apply-unraid-patches.sh
+          bash -n custom/scripts/apply-unraid-patches.sh
+          bash -n custom/docker-entrypoint.sh
           grep -Fq 'cryptoRandomUUIDPolyfill' source/apps/web/src/main.ts
           grep -Fq 'exec gosu bun' source/docker-entrypoint.sh
           echo "LAN HTTP crypto.randomUUID patch and bind-mount permission entrypoint verified."
