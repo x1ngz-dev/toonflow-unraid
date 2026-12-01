@@ -193,7 +193,7 @@ jobs:
           BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          printf '%s\\n' "$VERSION" > custom/docker/upstream-version.txt
+          printf '%s\n' "$VERSION" > custom/docker/upstream-version.txt
           git -C custom config user.name "github-actions[bot]"
           git -C custom config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C custom add docker/upstream-version.txt
