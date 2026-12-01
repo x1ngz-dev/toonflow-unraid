@@ -17,6 +17,7 @@ Please use it with care:
 
 - Review the Docker configuration and source changes before deploying.
 - Back up your application data and workspace files before installation or upgrades.
+- The Canvas SHA-256 fallback is regression-tested against Node's native crypto implementation in the Docker build workflow.
 - AI-assisted code can contain mistakes, bugs, or security weaknesses.
 - Test updates in a non-critical environment before relying on them.
 - Do not expose the application directly to the public internet without independently evaluating authentication, access controls, and network security.
@@ -51,9 +52,9 @@ When Toonflow is opened through an Unraid server's local IP address over HTTP, t
 
 **Fix**
 
-A frontend compatibility patch provides a `crypto.randomUUID()` fallback based on `crypto.getRandomValues()`, addressing this specific issue when accessing Toonflow over a local HTTP connection.
+A frontend compatibility patch provides a `crypto.randomUUID()` fallback based on `crypto.getRandomValues()`. The Canvas query layer also uses a SHA-256 fallback when `crypto.subtle.digest()` is unavailable, preserving the original SHA-256 output and pagination-cursor behavior. Together, these changes address the Web Crypto APIs used by Canvas when accessing Toonflow over a local HTTP connection.
 
-This patch does not provide HTTPS or replace proper network security. It is intended for trusted local network access.
+These are browser-compatibility fallbacks, not security controls. They do not provide HTTPS or replace proper network security; use them only for trusted local network access.
 
 ---
 
