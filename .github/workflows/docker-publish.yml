@@ -4,22 +4,6 @@ on:
   schedule:
     - cron: "23 3 * * *"
   workflow_dispatch:
-    inputs:
-      force_rebuild:
-        description: "Rebuild the current upstream release with a new Unraid fix tag"
-        required: false
-        type: boolean
-        default: false
-      promote_fix_to_release:
-        description: "Promote an already-tested Unraid fix image to the current upstream version tag (overwrites that version tag)"
-        required: false
-        type: boolean
-        default: false
-      source_fix_tag:
-        description: "Existing tested Docker Hub tag to promote (latest is the default; unraid-fix-N is also accepted)"
-        required: false
-        type: string
-        default: "latest"
 
 permissions:
   contents: write
@@ -56,7 +40,7 @@ jobs:
           fi
 
           if [[ ! "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-            echo "Unexpected upstream release tag: $tag"
+            echo "::error::Unexpected upstream release tag: $tag"
             exit 1
           fi
 
@@ -65,36 +49,19 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Official stable release detected: $tag"
 
-      - name: Decide whether to build
+      - name: Decide whether this upstream release needs a build
         id: version_check
         shell: bash
         env:
-          FORCE_REBUILD: ${{ inputs.force_rebuild || 'false' }}
-          PROMOTE_FIX: ${{ inputs.promote_fix_to_release || 'false' }}
           VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
           last_version="$(tr -d '[:space:]' < custom/docker/upstream-version.txt)"
-          if [[ "$PROMOTE_FIX" == "true" ]]; then
-            if [[ "$last_version" != "$VERSION" ]]; then
-              echo "::error::The recorded upstream version ($last_version) does not match the current upstream release ($VERSION). Refusing to promote."
-              exit 1
-            fi
+          if [[ "$last_version" == "$VERSION" ]]; then
             echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "image_tag=$VERSION" >> "$GITHUB_OUTPUT"
-            echo "promote=true" >> "$GITHUB_OUTPUT"
-            echo "Promote the tested Unraid fix image to upstream version $VERSION."
-          elif [[ "$FORCE_REBUILD" == "true" ]]; then
-            echo "build=true" >> "$GITHUB_OUTPUT"
-            echo "image_tag=unraid-fix-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
-            echo "Forced rebuild requested for upstream $VERSION."
-          elif [[ "$last_version" == "$VERSION" ]]; then
-            echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "image_tag=$VERSION" >> "$GITHUB_OUTPUT"
-            echo "Docker image for upstream $VERSION is already recorded as published."
+            echo "Upstream release $VERSION was already published; skipping."
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
-            echo "image_tag=$VERSION" >> "$GITHUB_OUTPUT"
             echo "New upstream release: $VERSION (last published: ${last_version:-none})"
           fi
 
@@ -116,60 +83,40 @@ jobs:
           cp custom/Dockerfile source/Dockerfile
           cp custom/.dockerignore source/.dockerignore
           cp custom/docker-entrypoint.sh source/docker-entrypoint.sh
-          test -f custom/scripts/apply-unraid-patches.sh
           bash -n custom/scripts/apply-unraid-patches.sh
           bash -n custom/docker-entrypoint.sh
           grep -Fq 'cryptoRandomUUIDPolyfill' source/apps/web/src/main.ts
           grep -Fq 'exec gosu bun' source/docker-entrypoint.sh
-          echo "LAN HTTP crypto.randomUUID patch and bind-mount permission entrypoint verified."
+          echo "Unraid compatibility patches verified."
 
       - name: Refuse to overwrite an existing version tag
-        if: steps.version_check.outputs.build == 'true' && inputs.force_rebuild != true
+        if: steps.version_check.outputs.build == 'true'
         shell: bash
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
-          version="${{ steps.release.outputs.version }}"
           status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
-            "https://hub.docker.com/v2/repositories/x1ngz/toonflow-unraid/tags/$version")"
+            "https://hub.docker.com/v2/repositories/x1ngz/toonflow-unraid/tags/$VERSION")"
           if [[ "$status" == "200" ]]; then
-            echo "::error::Docker Hub tag $version already exists but is not recorded in docker/upstream-version.txt. Refusing to overwrite an existing version tag."
+            echo "::error::Docker Hub tag $VERSION already exists, but the repository version marker does not match. Refusing to overwrite it."
             exit 1
           elif [[ "$status" != "404" ]]; then
             echo "::error::Unable to verify Docker Hub tag state (HTTP $status). Refusing to publish."
             exit 1
           fi
+          echo "Docker Hub version tag $VERSION does not exist; safe to publish."
 
       - name: Set up Docker Buildx
-        if: steps.version_check.outputs.build == 'true' || steps.version_check.outputs.promote == 'true'
+        if: steps.version_check.outputs.build == 'true'
         uses: docker/setup-buildx-action@v4
 
       - name: Log in to Docker Hub
-        if: steps.version_check.outputs.build == 'true' || steps.version_check.outputs.promote == 'true'
+        if: steps.version_check.outputs.build == 'true'
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Promote tested Unraid fix image to the upstream version tag
-        if: steps.version_check.outputs.promote == 'true'
-        shell: bash
-        env:
-          VERSION: ${{ steps.release.outputs.version }}
-          SOURCE_FIX_TAG: ${{ inputs.source_fix_tag }}
-        run: |
-          set -euo pipefail
-          if [[ "$SOURCE_FIX_TAG" != "latest" && ! "$SOURCE_FIX_TAG" =~ ^unraid-fix-[0-9]+$ ]]; then
-            echo "::error::Source tag must be latest or use the unraid-fix-N format."
-            exit 1
-          fi
-          source_image="x1ngz/toonflow-unraid:$SOURCE_FIX_TAG"
-          target_image="x1ngz/toonflow-unraid:$VERSION"
-          echo "Verifying source image: $source_image"
-          docker buildx imagetools inspect "$source_image"
-          echo "Promoting $source_image to $target_image (the target version tag will be updated)."
-          docker buildx imagetools create --tag "$target_image" "$source_image"
-          echo "Verifying promoted version tag:"
-          docker buildx imagetools inspect "$target_image"
 
       - name: Build and push Unraid image
         if: steps.version_check.outputs.build == 'true'
@@ -181,12 +128,12 @@ jobs:
           push: true
           tags: |
             x1ngz/toonflow-unraid:latest
-            x1ngz/toonflow-unraid:${{ steps.version_check.outputs.image_tag }}
+            x1ngz/toonflow-unraid:${{ steps.release.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Record successfully published upstream version
-        if: steps.version_check.outputs.build == 'true' && inputs.force_rebuild != true
+        if: steps.version_check.outputs.build == 'true'
         shell: bash
         env:
           VERSION: ${{ steps.release.outputs.version }}
