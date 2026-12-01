@@ -4,34 +4,71 @@ set -euo pipefail
 SOURCE_DIR="${1:?Usage: apply-unraid-patches.sh <upstream-source-dir>}"
 CUSTOM_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MAIN_FILE="$SOURCE_DIR/apps/web/src/main.ts"
-POLYFILL_SOURCE="$CUSTOM_DIR/apps/web/src/lib/cryptoRandomUUIDPolyfill.ts"
-POLYFILL_TARGET="$SOURCE_DIR/apps/web/src/lib/cryptoRandomUUIDPolyfill.ts"
-IMPORT_LINE='import "@/lib/cryptoRandomUUIDPolyfill";'
+UUID_SOURCE="$CUSTOM_DIR/apps/web/src/lib/cryptoRandomUUIDPolyfill.ts"
+UUID_TARGET="$SOURCE_DIR/apps/web/src/lib/cryptoRandomUUIDPolyfill.ts"
+SHA_SOURCE="$CUSTOM_DIR/apps/web/src/lib/cryptoSha256.ts"
+SHA_TARGET="$SOURCE_DIR/apps/web/src/lib/cryptoSha256.ts"
+CANVAS_FILE="$SOURCE_DIR/apps/web/src/pages/workspace/panels/canvas/canvasQueries.ts"
+UUID_IMPORT='import "@/lib/cryptoRandomUUIDPolyfill";'
+SHA_IMPORT='import { sha256Hex } from "@/lib/cryptoSha256";'
 
 test -f "$MAIN_FILE"
-test -f "$POLYFILL_SOURCE"
-mkdir -p "$(dirname "$POLYFILL_TARGET")"
+test -f "$UUID_SOURCE"
+test -f "$SHA_SOURCE"
+test -f "$CANVAS_FILE"
+mkdir -p "$SOURCE_DIR/apps/web/src/lib"
 
-if [[ -e "$POLYFILL_TARGET" ]]; then
-  if ! cmp -s "$POLYFILL_SOURCE" "$POLYFILL_TARGET"; then
-    echo "::error::Upstream already contains a different cryptoRandomUUIDPolyfill.ts; refusing to overwrite it."
-    exit 1
+for pair in "$UUID_SOURCE:$UUID_TARGET" "$SHA_SOURCE:$SHA_TARGET"; do
+  source_file="${pair%%:*}"
+  target_file="${pair#*:}"
+  if [[ -e "$target_file" ]]; then
+    if ! cmp -s "$source_file" "$target_file"; then
+      echo "::error::Upstream already contains a different $(basename "$target_file"); refusing to overwrite it."
+      exit 1
+    fi
+  else
+    cp "$source_file" "$target_file"
   fi
-else
-  cp "$POLYFILL_SOURCE" "$POLYFILL_TARGET"
-fi
+done
 
-if ! grep -Fq "$IMPORT_LINE" "$MAIN_FILE"; then
+if ! grep -Fq "$UUID_IMPORT" "$MAIN_FILE"; then
   tmp_file="$(mktemp)"
-  printf '%s\n' "$IMPORT_LINE" > "$tmp_file"
+  printf '%s\n' "$UUID_IMPORT" > "$tmp_file"
   cat "$MAIN_FILE" >> "$tmp_file"
   cat "$tmp_file" > "$MAIN_FILE"
   rm -f "$tmp_file"
 fi
 
-grep -Fq "$IMPORT_LINE" "$MAIN_FILE"
-grep -Fq 'globalThis.crypto.getRandomValues(bytes)' "$POLYFILL_TARGET"
-grep -Fq 'RFC 4122 version 4 UUID' "$POLYFILL_TARGET"
+python3 - "$CANVAS_FILE" "$SHA_IMPORT" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+sha_import = sys.argv[2]
+source = path.read_text()
+old = '''    const digest = await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify([name, filters, metadata, permissions])));
+    signal.throwIfAborted();
+    const key = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");'''
+new = '''    const key = await sha256Hex(encoder.encode(JSON.stringify([name, filters, metadata, permissions])));
+    signal.throwIfAborted();'''
+
+if sha_import not in source:
+    source = sha_import + "\\n" + source
+if old in source:
+    source = source.replace(old, new, 1)
+elif 'await sha256Hex(encoder.encode(JSON.stringify([name, filters, metadata, permissions])))' not in source:
+    raise SystemExit("Expected Canvas SHA-256 call was not found exactly once; refusing to patch.")
+path.write_text(source)
+PY
+
+grep -Fq "$UUID_IMPORT" "$MAIN_FILE"
+grep -Fq 'globalThis.crypto.getRandomValues(bytes)' "$UUID_TARGET"
+grep -Fq "$SHA_IMPORT" "$CANVAS_FILE"
+grep -Fq 'await sha256Hex(encoder.encode(JSON.stringify([name, filters, metadata, permissions])))' "$CANVAS_FILE"
+if grep -Fq 'crypto.subtle.digest' "$CANVAS_FILE"; then
+  echo "::error::Unpatched crypto.subtle.digest call remains in Canvas queries."
+  exit 1
+fi
 
 WORKSPACE_FILE="$SOURCE_DIR/apps/server/src/utils/workspace/index.ts"
 test -f "$WORKSPACE_FILE"
@@ -119,4 +156,4 @@ grep -Fq 'function isTrustedNetworkRequest(req: Request)' "$WORKSPACE_FILE"
 grep -Fq 'process.env.TOONFLOW_TRUSTED_NETWORKS' "$WORKSPACE_FILE"
 grep -Fq 'isLocalHostRequest(req) || isTrustedNetworkRequest(req)' "$WORKSPACE_FILE"
 
-echo "Unraid HTTP compatibility and trusted-network management patches applied and verified."
+echo "Unraid HTTP crypto, Canvas digest, and trusted-network patches applied and verified."
