@@ -2,6 +2,7 @@ name: Build Toonflow on upstream releases
 
 on:
   schedule:
+    # Check the upstream stable release once a day.
     - cron: "23 3 * * *"
   workflow_dispatch:
 
@@ -13,11 +14,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release-check-and-build:
-    name: Check official release and publish Unraid image
+  build:
+    name: Build and publish latest upstream release
     runs-on: ubuntu-latest
     steps:
-      - name: Check out this repository (Dockerfile and maintained patches)
+      - name: Check out this repository
         uses: actions/checkout@v6
         with:
           path: custom
@@ -35,10 +36,9 @@ jobs:
           prerelease="$(jq -r '.prerelease' <<< "$response")"
 
           if [[ "$draft" != "false" || "$prerelease" != "false" ]]; then
-            echo "Latest upstream release is not a stable published release."
+            echo "::error::The latest upstream release is not a published stable release."
             exit 1
           fi
-
           if [[ ! "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
             echo "::error::Unexpected upstream release tag: $tag"
             exit 1
@@ -47,26 +47,40 @@ jobs:
           version="${BASH_REMATCH[1]}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Official stable release detected: $tag"
+          echo "Upstream stable release: $tag"
 
-      - name: Decide whether this upstream release needs a build
-        id: version_check
+      - name: Decide whether an image needs to be built
+        id: decision
         shell: bash
         env:
           VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
-          last_version="$(tr -d '[:space:]' < custom/docker/upstream-version.txt)"
-          if [[ "$last_version" == "$VERSION" ]]; then
+          previous="$(tr -d '[:space:]' < custom/docker/upstream-version.txt)"
+          version_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            "https://hub.docker.com/v2/repositories/x1ngz/toonflow-unraid/tags/$VERSION")"
+          latest_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            "https://hub.docker.com/v2/repositories/x1ngz/toonflow-unraid/tags/latest")"
+
+          if [[ "$version_status" != "200" && "$version_status" != "404" ]]; then
+            echo "::error::Could not check Docker Hub version tag (HTTP $version_status)."
+            exit 1
+          fi
+          if [[ "$latest_status" != "200" && "$latest_status" != "404" ]]; then
+            echo "::error::Could not check Docker Hub latest tag (HTTP $latest_status)."
+            exit 1
+          fi
+
+          if [[ "$previous" == "$VERSION" && "$version_status" == "200" && "$latest_status" == "200" ]]; then
             echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "Upstream release $VERSION was already published; skipping."
+            echo "Toonflow $VERSION is already built and both Docker Hub tags exist. Skipping."
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
-            echo "New upstream release: $VERSION (last published: ${last_version:-none})"
+            echo "Building upstream $VERSION (recorded=$previous, version tag HTTP=$version_status, latest tag HTTP=$latest_status)."
           fi
 
       - name: Check out exact upstream release source
-        if: steps.version_check.outputs.build == 'true'
+        if: steps.decision.outputs.build == 'true'
         uses: actions/checkout@v6
         with:
           repository: HBAI-Ltd/Toonflow-app
@@ -74,8 +88,8 @@ jobs:
           path: source
           fetch-depth: 1
 
-      - name: Apply and verify Unraid LAN HTTP and data permissions fixes
-        if: steps.version_check.outputs.build == 'true'
+      - name: Apply Unraid compatibility fixes
+        if: steps.decision.outputs.build == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -87,39 +101,21 @@ jobs:
           bash -n custom/docker-entrypoint.sh
           grep -Fq 'cryptoRandomUUIDPolyfill' source/apps/web/src/main.ts
           grep -Fq 'exec gosu bun' source/docker-entrypoint.sh
-          echo "Unraid compatibility patches verified."
-
-      - name: Refuse to overwrite an existing version tag
-        if: steps.version_check.outputs.build == 'true'
-        shell: bash
-        env:
-          VERSION: ${{ steps.release.outputs.version }}
-        run: |
-          set -euo pipefail
-          status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
-            "https://hub.docker.com/v2/repositories/x1ngz/toonflow-unraid/tags/$VERSION")"
-          if [[ "$status" == "200" ]]; then
-            echo "::error::Docker Hub tag $VERSION already exists, but the repository version marker does not match. Refusing to overwrite it."
-            exit 1
-          elif [[ "$status" != "404" ]]; then
-            echo "::error::Unable to verify Docker Hub tag state (HTTP $status). Refusing to publish."
-            exit 1
-          fi
-          echo "Docker Hub version tag $VERSION does not exist; safe to publish."
+          echo "Unraid LAN HTTP and bind-mount permission fixes applied."
 
       - name: Set up Docker Buildx
-        if: steps.version_check.outputs.build == 'true'
+        if: steps.decision.outputs.build == 'true'
         uses: docker/setup-buildx-action@v4
 
       - name: Log in to Docker Hub
-        if: steps.version_check.outputs.build == 'true'
+        if: steps.decision.outputs.build == 'true'
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push Unraid image
-        if: steps.version_check.outputs.build == 'true'
+      - name: Build and push Docker images
+        if: steps.decision.outputs.build == 'true'
         uses: docker/build-push-action@v7
         with:
           context: source
@@ -132,12 +128,11 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Record successfully published upstream version
-        if: steps.version_check.outputs.build == 'true'
+      - name: Record the successfully published upstream version
+        if: steps.decision.outputs.build == 'true'
         shell: bash
         env:
           VERSION: ${{ steps.release.outputs.version }}
-          BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           printf '%s\n' "$VERSION" > custom/docker/upstream-version.txt
@@ -145,4 +140,4 @@ jobs:
           git -C custom config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C custom add docker/upstream-version.txt
           git -C custom commit -m "chore(docker): record published Toonflow $VERSION"
-          git -C custom push origin "HEAD:$BRANCH"
+          git -C custom push origin "HEAD:$GITHUB_REF_NAME"
