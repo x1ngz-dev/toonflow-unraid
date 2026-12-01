@@ -16,10 +16,10 @@ on:
         type: boolean
         default: false
       source_fix_tag:
-        description: "Existing tested Docker Hub tag to promote"
+        description: "Existing tested Docker Hub tag to promote (latest is the default; unraid-fix-N is also accepted)"
         required: false
         type: string
-        default: "unraid-fix-4"
+        default: "latest"
 
 permissions:
   contents: write
@@ -158,8 +158,8 @@ jobs:
           SOURCE_FIX_TAG: ${{ inputs.source_fix_tag }}
         run: |
           set -euo pipefail
-          if [[ ! "$SOURCE_FIX_TAG" =~ ^unraid-fix-[0-9]+$ ]]; then
-            echo "::error::Source tag must use the unraid-fix-N format."
+          if [[ "$SOURCE_FIX_TAG" != "latest" && ! "$SOURCE_FIX_TAG" =~ ^unraid-fix-[0-9]+$ ]]; then
+            echo "::error::Source tag must be latest or use the unraid-fix-N format."
             exit 1
           fi
           source_image="x1ngz/toonflow-unraid:$SOURCE_FIX_TAG"
