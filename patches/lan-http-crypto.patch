@@ -1,0 +1,40 @@
+diff --git a/apps/web/src/main.ts b/apps/web/src/main.ts
+index 0000000..0000000 100644
+--- a/apps/web/src/main.ts
++++ b/apps/web/src/main.ts
+@@ -1,3 +1,4 @@
++import "@/lib/cryptoRandomUUIDPolyfill";
+ import { createApp, h, nextTick, ref, type App } from "vue";
+ import { ElButton, ElResult } from "element-plus";
+ import { isRtlLocale } from "@toonflow/i18n";
+@@ -1,0 +1,27 @@
++/**
++ * Provide crypto.randomUUID() on insecure LAN HTTP origins.
++ * Uses the browser's cryptographically secure getRandomValues().
++ */
++if (typeof globalThis.crypto.randomUUID !== "function") {
++  Object.defineProperty(globalThis.crypto, "randomUUID", {
++    configurable: true,
++    writable: true,
++    value: function randomUUID(): string {
++      const bytes = new Uint8Array(16);
++      globalThis.crypto.getRandomValues(bytes);
++
++      // RFC 4122 version 4 UUID
++      bytes[6] = (bytes[6] & 0x0f) | 0x40;
++      bytes[8] = (bytes[8] & 0x3f) | 0x80;
++
++      const hex = Array.from(bytes, b =>
++        b.toString(16).padStart(2, "0")
++      ).join("");
++
++      return [
++        hex.slice(0, 8),
++        hex.slice(8, 12),
++        hex.slice(12, 16),
++        hex.slice(16, 20),
++        hex.slice(20)
++      ].join("-");
++    }
++  });
++}
