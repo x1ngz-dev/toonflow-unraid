@@ -5,6 +5,12 @@ on:
     # Check the upstream stable release once a day.
     - cron: "23 3 * * *"
   workflow_dispatch:
+    inputs:
+      force_build:
+        description: "Rebuild the current upstream version with the latest Unraid patches"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -54,8 +60,14 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ steps.release.outputs.version }}
+          FORCE_BUILD: ${{ inputs.force_build }}
         run: |
           set -euo pipefail
+          if [[ "$FORCE_BUILD" == "true" ]]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "Manual force_build requested; rebuilding the current upstream version with current Unraid patches."
+            exit 0
+          fi
           previous="$(tr -d '[:space:]' < custom/docker/upstream-version.txt)"
           version_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
             "https://hub.docker.com/v2/repositories/x1ngz/toonflow-unraid/tags/$VERSION")"
@@ -139,5 +151,9 @@ jobs:
           git -C custom config user.name "github-actions[bot]"
           git -C custom config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C custom add docker/upstream-version.txt
-          git -C custom commit -m "chore(docker): record published Toonflow $VERSION"
-          git -C custom push origin "HEAD:$GITHUB_REF_NAME"
+          if ! git -C custom diff --cached --quiet; then
+            git -C custom commit -m "chore(docker): record published Toonflow $VERSION"
+            git -C custom push origin "HEAD:$GITHUB_REF_NAME"
+          else
+            echo "Upstream version record is unchanged; no metadata commit is needed."
+          fi
