@@ -1,36 +1,151 @@
-name: Publish Docker image
+name: Build Toonflow on upstream releases
 
 on:
+  schedule:
+    - cron: "23 3 * * *"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: toonflow-release-build
+  cancel-in-progress: false
 
 jobs:
-  build-and-push:
-    name: Build and push Linux AMD64 image
+  release-check-and-build:
+    name: Check official release and publish Unraid image
     runs-on: ubuntu-latest
     steps:
-      - name: Check out repository
+      - name: Check out this repository (Dockerfile and maintained patches)
         uses: actions/checkout@v6
+        with:
+          path: custom
+
+      - name: Read latest stable upstream release
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/HBAI-Ltd/Toonflow-app/releases/latest)"
+          tag="$(jq -r '.tag_name // empty' <<< "$response")"
+          draft="$(jq -r '.draft' <<< "$response")"
+          prerelease="$(jq -r '.prerelease' <<< "$response")"
+
+          if [[ "$draft" != "false" || "$prerelease" != "false" ]]; then
+            echo "Latest upstream release is not a stable published release."
+            exit 1
+          fi
+
+          if [[ ! "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "Unexpected upstream release tag: $tag"
+            exit 1
+          fi
+
+          version="${BASH_REMATCH[1]}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Official stable release detected: $tag"
+
+      - name: Skip if this release was already published
+        id: version_check
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ steps.release.outputs.version }}"
+          last_version="$(tr -d '[:space:]' < custom/docker/upstream-version.txt)"
+          if [[ "$last_version" == "$version" ]]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "Docker image for upstream $version is already recorded as published."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "New upstream release: $version (last published: ${last_version:-none})"
+          fi
+
+      - name: Check out exact upstream release source
+        if: steps.version_check.outputs.build == 'true'
+        uses: actions/checkout@v6
+        with:
+          repository: HBAI-Ltd/Toonflow-app
+          ref: ${{ steps.release.outputs.tag }}
+          path: source
+          fetch-depth: 1
+
+      - name: Apply and verify Unraid LAN HTTP compatibility patch
+        if: steps.version_check.outputs.build == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f source/apps/web/src/main.ts
+          test ! -e source/apps/web/src/lib/cryptoRandomUUIDPolyfill.ts
+
+          git -C source apply --check custom/patches/lan-http-crypto.patch
+          git -C source apply custom/patches/lan-http-crypto.patch
+
+          grep -Fq 'import "@/lib/cryptoRandomUUIDPolyfill";' source/apps/web/src/main.ts
+          grep -Fq 'globalThis.crypto.getRandomValues(bytes)' source/apps/web/src/lib/cryptoRandomUUIDPolyfill.ts
+          grep -Fq 'RFC 4122 version 4 UUID' source/apps/web/src/lib/cryptoRandomUUIDPolyfill.ts
+
+          # Dockerfile and ignore rules are maintained in this Unraid fork.
+          cp custom/Dockerfile source/Dockerfile
+          cp custom/.dockerignore source/.dockerignore
+
+          echo "LAN HTTP crypto.randomUUID patch applied and verified."
+
+      - name: Refuse to overwrite an existing version tag
+        if: steps.version_check.outputs.build == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ steps.release.outputs.version }}"
+          status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+            "https://hub.docker.com/v2/repositories/x1ngz/toonflow-unraid/tags/$version")"
+          if [[ "$status" == "200" ]]; then
+            echo "::error::Docker Hub tag $version already exists but is not recorded in docker/upstream-version.txt. Refusing to overwrite an existing version tag."
+            exit 1
+          elif [[ "$status" != "404" ]]; then
+            echo "::error::Unable to verify Docker Hub tag state (HTTP $status). Refusing to publish."
+            exit 1
+          fi
 
       - name: Set up Docker Buildx
+        if: steps.version_check.outputs.build == 'true'
         uses: docker/setup-buildx-action@v4
 
       - name: Log in to Docker Hub
+        if: steps.version_check.outputs.build == 'true'
         uses: docker/login-action@v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push image
+      - name: Build and push versioned image
+        if: steps.version_check.outputs.build == 'true'
         uses: docker/build-push-action@v7
         with:
-          context: .
+          context: source
+          file: source/Dockerfile
           platforms: linux/amd64
           push: true
           tags: |
             x1ngz/toonflow-unraid:latest
-            x1ngz/toonflow-unraid:${{ github.sha }}
+            x1ngz/toonflow-unraid:${{ steps.release.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Record successfully published upstream version
+        if: steps.version_check.outputs.build == 'true'
+        shell: bash
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$VERSION" > custom/docker/upstream-version.txt
+          git -C custom config user.name "github-actions[bot]"
+          git -C custom config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C custom add docker/upstream-version.txt
+          git -C custom commit -m "chore(docker): record published Toonflow $VERSION"
+          git -C custom push origin "HEAD:$BRANCH"
