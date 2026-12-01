@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "23 3 * * *"
   workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: "Rebuild the current upstream release with a new Unraid fix tag"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -49,19 +55,27 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Official stable release detected: $tag"
 
-      - name: Skip if this release was already published
+      - name: Decide whether to build
         id: version_check
         shell: bash
+        env:
+          FORCE_REBUILD: ${{ inputs.force_rebuild || 'false' }}
+          VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
-          version="${{ steps.release.outputs.version }}"
           last_version="$(tr -d '[:space:]' < custom/docker/upstream-version.txt)"
-          if [[ "$last_version" == "$version" ]]; then
+          if [[ "$FORCE_REBUILD" == "true" ]]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            echo "image_tag=unraid-fix-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "Forced rebuild requested for upstream $VERSION."
+          elif [[ "$last_version" == "$VERSION" ]]; then
             echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "Docker image for upstream $version is already recorded as published."
+            echo "image_tag=$VERSION" >> "$GITHUB_OUTPUT"
+            echo "Docker image for upstream $VERSION is already recorded as published."
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
-            echo "New upstream release: $version (last published: ${last_version:-none})"
+            echo "image_tag=$VERSION" >> "$GITHUB_OUTPUT"
+            echo "New upstream release: $VERSION (last published: ${last_version:-none})"
           fi
 
       - name: Check out exact upstream release source
@@ -73,21 +87,22 @@ jobs:
           path: source
           fetch-depth: 1
 
-      - name: Apply and verify Unraid LAN HTTP compatibility patch
+      - name: Apply and verify Unraid LAN HTTP and data permissions fixes
         if: steps.version_check.outputs.build == 'true'
         shell: bash
         run: |
           set -euo pipefail
           bash custom/scripts/apply-unraid-patches.sh source
-
-          # Dockerfile and ignore rules are maintained in this Unraid fork.
           cp custom/Dockerfile source/Dockerfile
           cp custom/.dockerignore source/.dockerignore
-
-          echo "LAN HTTP crypto.randomUUID patch applied and verified."
+          cp custom/docker-entrypoint.sh source/docker-entrypoint.sh
+          test -x custom/scripts/apply-unraid-patches.sh
+          grep -Fq 'cryptoRandomUUIDPolyfill' source/apps/web/src/main.ts
+          grep -Fq 'exec gosu bun' source/docker-entrypoint.sh
+          echo "LAN HTTP crypto.randomUUID patch and bind-mount permission entrypoint verified."
 
       - name: Refuse to overwrite an existing version tag
-        if: steps.version_check.outputs.build == 'true'
+        if: steps.version_check.outputs.build == 'true' && inputs.force_rebuild != true
         shell: bash
         run: |
           set -euo pipefail
@@ -113,7 +128,7 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push versioned image
+      - name: Build and push Unraid image
         if: steps.version_check.outputs.build == 'true'
         uses: docker/build-push-action@v7
         with:
@@ -123,19 +138,19 @@ jobs:
           push: true
           tags: |
             x1ngz/toonflow-unraid:latest
-            x1ngz/toonflow-unraid:${{ steps.release.outputs.version }}
+            x1ngz/toonflow-unraid:${{ steps.version_check.outputs.image_tag }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Record successfully published upstream version
-        if: steps.version_check.outputs.build == 'true'
+        if: steps.version_check.outputs.build == 'true' && inputs.force_rebuild != true
         shell: bash
         env:
           VERSION: ${{ steps.release.outputs.version }}
           BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          printf '%s\n' "$VERSION" > custom/docker/upstream-version.txt
+          printf '%s\\n' "$VERSION" > custom/docker/upstream-version.txt
           git -C custom config user.name "github-actions[bot]"
           git -C custom config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git -C custom add docker/upstream-version.txt
