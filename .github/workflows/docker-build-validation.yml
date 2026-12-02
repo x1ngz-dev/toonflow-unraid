@@ -1,26 +1,116 @@
-name: Docker image build validation
+name: Validate Unraid Docker build (no publish)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - runtime-only-unraid-compat
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "docker-entrypoint.sh"
+      - "scripts/**"
+      - ".github/workflows/docker-build-validation.yml"
 
 permissions:
   contents: read
 
+concurrency:
+  group: toonflow-docker-validation
+  cancel-in-progress: true
+
 jobs:
-  build:
-    name: Build Linux AMD64 image (no push)
+  build-and-smoke-test:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out repository
+      - name: Check out Unraid runtime configuration
         uses: actions/checkout@v6
+        with:
+          ref: runtime-only-unraid-compat
+          path: custom
+
+      - name: Resolve latest stable upstream release
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          response="$(curl --fail --silent --show-error -H "Accept: application/vnd.github+json" https://api.github.com/repos/HBAI-Ltd/Toonflow-app/releases/latest)"
+          tag="$(jq -r '.tag_name // empty' <<< "$response")"
+          draft="$(jq -r '.draft' <<< "$response")"
+          prerelease="$(jq -r '.prerelease' <<< "$response")"
+          if [[ "$draft" != "false" || "$prerelease" != "false" ]]; then echo "::error::Latest upstream release is not stable."; exit 1; fi
+          if [[ ! "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then echo "::error::Unexpected upstream release tag: $tag"; exit 1; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=\${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out exact upstream release source
+        uses: actions/checkout@v6
+        with:
+          repository: HBAI-Ltd/Toonflow-app
+          ref: \${{ steps.release.outputs.tag }}
+          path: source
+          fetch-depth: 1
+
+      - name: Stage runtime-only Docker files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp custom/Dockerfile source/Dockerfile
+          cp custom/.dockerignore source/.dockerignore
+          cp custom/docker-entrypoint.sh source/docker-entrypoint.sh
+          mkdir -p source/scripts
+          cp custom/scripts/unraid-compat.mjs source/scripts/
+          cp custom/scripts/unraid-compat-browser.js source/scripts/
+          bash -n source/docker-entrypoint.sh
+          node --check source/scripts/unraid-compat.mjs
+          node --check source/scripts/unraid-compat-browser.js
+          node custom/scripts/test-unraid-compat.mjs
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Build image
+      - name: Build image locally (push disabled)
         uses: docker/build-push-action@v7
         with:
-          context: .
+          context: source
+          file: source/Dockerfile
           platforms: linux/amd64
+          load: true
           push: false
-          tags: x1ngz/toonflow-unraid:validation
+          tags: toonflow-unraid:validation
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test container entrypoint, runtime patch, and Bun permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker volume create toonflow-validation-data
+          trap 'docker volume rm -f toonflow-validation-data >/dev/null 2>&1 || true' EXIT
+          docker run --rm \
+            --name toonflow-unraid-validation \
+            -v toonflow-validation-data:/app/data \
+            toonflow-unraid:validation \
+            bun -e '
+              const fs = require("node:fs");
+              const { execSync } = require("node:child_process");
+              const uid = execSync("id -u").toString().trim();
+              if (uid === "0") throw new Error("Application command is still running as root");
+              const root = "/app/build/web";
+              if (!fs.existsSync(root)) throw new Error("Compiled web root is missing");
+              const files = [];
+              const walk = p => { for (const e of fs.readdirSync(p,{withFileTypes:true})) { const q=p+"/"+e.name; if(e.isDirectory()) walk(q); else files.push(q); } };
+              walk(root);
+              const js = files.filter(p => /\.m?js$/.test(p) && !p.endsWith("unraid-compat-browser.js"));
+              const html = files.filter(p => p.endsWith(".html"));
+              if (!html.length || !js.length) throw new Error("Compiled web entrypoints or bundles missing");
+              const source = js.map(p => fs.readFileSync(p,"utf8")).join("\n");
+              if (!source.includes("__TOONFLOW_UNRAID_COMPAT__.digest")) throw new Error("SHA-256 call site was not patched");
+              if (!source.includes("__TOONFLOW_UNRAID_COMPAT__.randomUUID")) throw new Error("UUID call site was not patched");
+              if (!html.some(p => fs.readFileSync(p,"utf8").includes("unraid-compat-browser.js"))) throw new Error("Browser bridge was not injected");
+              fs.writeFileSync("/app/data/.runtime-validation", "ok");
+              console.log(JSON.stringify({uid,htmlEntrypoints:html.length,jsBundles:js.length,workspaceWritable:true,patchApplied:true}));
+            '
+
+      - name: Confirm validation did not publish an image
+        run: echo "Build validation completed with push=false; Docker Hub was not modified."
