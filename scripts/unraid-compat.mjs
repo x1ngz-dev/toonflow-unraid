@@ -39,10 +39,10 @@ for (const path of jsFiles) {
     changedBundles++;
   }
 }
-if (digestCount === 0 && uuidCount === 0) {
+if (digestCount === 0 || uuidCount === 0) {
   const contents = await Promise.all(jsFiles.map(path => readFile(path, "utf8")));
   if (!contents.some(source => source.includes("__TOONFLOW_UNRAID_PATCHED__"))) {
-    throw new Error("No supported Web Crypto call sites found; upstream bundle changed. Refusing to patch.");
+    throw new Error("Expected both SHA-256 and UUID call sites; upstream bundle changed. Refusing to patch.");
   }
 }
 
