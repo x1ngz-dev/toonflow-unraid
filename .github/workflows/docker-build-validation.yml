@@ -32,9 +32,14 @@ jobs:
       - name: Resolve latest stable upstream release
         id: release
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          response="$(curl --fail --silent --show-error -H "Accept: application/vnd.github+json" https://api.github.com/repos/HBAI-Ltd/Toonflow-app/releases/latest)"
+          response="$(curl --fail --silent --show-error \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/HBAI-Ltd/Toonflow-app/releases/latest)"
           tag="$(jq -r '.tag_name // empty' <<< "$response")"
           draft="$(jq -r '.draft' <<< "$response")"
           prerelease="$(jq -r '.prerelease' <<< "$response")"
