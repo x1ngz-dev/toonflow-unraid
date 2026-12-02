@@ -58,7 +58,7 @@ server = server.replace(
 );
 server = server.replace(
   'const replaceListener = value.enabled && (!runtime.listener || config.port !== value.port);',
-  'const replaceListener = value.enabled && (!runtime.listener || config.port !== MOBILE_LINK_INTERNAL_PORT);'
+  'const replaceListener = value.enabled && !runtime.listener;'
 );
 server = server.replace(
   'if (replaceListener) listener = await listen(app, value.port);',
