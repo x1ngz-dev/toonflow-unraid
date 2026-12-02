@@ -1,0 +1,77 @@
+name: Publish Docker device-link test image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toonflow-device-link-test-publish
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: Build and publish isolated device-link test image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out isolated device-link branch
+        uses: actions/checkout@v6
+        with:
+          ref: device-link-docker
+          path: custom
+
+      - name: Check out exact upstream Toonflow release
+        uses: actions/checkout@v6
+        with:
+          repository: HBAI-Ltd/Toonflow-app
+          ref: v2.0.12
+          path: source
+          fetch-depth: 1
+
+      - name: Stage Docker compatibility files
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp custom/Dockerfile source/Dockerfile
+          cp custom/.dockerignore source/.dockerignore
+          cp custom/docker-entrypoint.sh source/docker-entrypoint.sh
+          mkdir -p source/scripts source/docker
+          cp custom/scripts/unraid-compat.mjs source/scripts/
+          cp custom/scripts/unraid-compat-browser.js source/scripts/
+          cp custom/scripts/patch-mobile-link-docker.mjs source/scripts/
+          cp custom/docker/nginx.conf source/docker/nginx.conf
+          bash -n source/docker-entrypoint.sh
+          node --check source/scripts/unraid-compat.mjs
+          node --check source/scripts/unraid-compat-browser.js
+          node --check source/scripts/patch-mobile-link-docker.mjs
+          node custom/scripts/test-unraid-compat.mjs
+          node custom/scripts/test-lan-proxy.mjs
+          node custom/scripts/test-device-link-docker.mjs
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push isolated device-link test image
+        uses: docker/build-push-action@v7
+        with:
+          context: source
+          file: source/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: x1ngz/toonflow-unraid:device-link-test-v1
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Report published test image
+        run: |
+          echo "Published x1ngz/toonflow-unraid:device-link-test-v1"
+          echo "Upstream: HBAI-Ltd/Toonflow-app v2.0.12"
+          echo "Device-link exposed through LAN-only Nginx proxy."
+          echo "The latest and version tags were not modified."
