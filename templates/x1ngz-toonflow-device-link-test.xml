@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Toonflow</Name>
+  <Repository>x1ngz/toonflow-unraid:device-link-test-v1</Repository>
+  <Registry>https://hub.docker.com/r/x1ngz/toonflow-unraid</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/x1ngz-dev/toonflow-unraid</Support>
+  <Project>https://github.com/HBAI-Ltd/Toonflow-app</Project>
+  <Overview>Unraid-focused Toonflow image with LAN-only device interconnection support. Test image only.</Overview>
+  <Category>Productivity:</Category>
+  <WebUI>http://[IP]:[PORT:3000]</WebUI>
+  <ExtraParams>--init</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <Date/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires/>
+  <Config Name="Web UI Port" Target="3000" Default="3000" Mode="tcp" Description="Toonflow web interface." Type="Port" Display="always" Required="true" Mask="false">3000</Config>
+  <Config Name="Device Link Host Port" Target="43123" Default="43123" Mode="tcp" Description="External TCP port for device interconnection. Keep container port 43123 unchanged." Type="Port" Display="always" Required="true" Mask="false">43123</Config>
+  <Config Name="Device Link Host / IP" Target="TOONFLOW_MOBILE_LINK_HOST" Default="" Mode="" Description="Unraid LAN IP used in the pairing QR code, for example 192.168.1.102. Leave blank to use automatic interface discovery." Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Device Link Public Port" Target="TOONFLOW_MOBILE_LINK_PORT" Default="43123" Mode="" Description="Must match the Device Link Host Port above. If you change the Host Port, change this value too." Type="Variable" Display="always" Required="true" Mask="false">43123</Config>
+  <Config Name="Application Data" Target="/app/data" Default="/mnt/user/appdata/Toonflow-app/data" Mode="rw" Description="Persistent Toonflow application data." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/Toonflow-app/data</Config>
+  <Config Name="Workspaces" Target="/app/data/workspaces" Default="/mnt/user/AI/Toonflow/workspaces" Mode="rw" Description="Persistent Toonflow workspaces." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/AI/Toonflow/workspaces</Config>
+</Container>
