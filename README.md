@@ -26,37 +26,34 @@ Please use it with care:
 
 ## What This Fork Changes
 
-This fork follows the upstream Toonflow application and applies two compatibility fixes intended for Unraid deployments.
+This fork keeps the upstream Toonflow application source unchanged. The upstream release is checked out and built as-is; Unraid-specific compatibility work is applied to the compiled web assets when the container starts.
 
-### 1. Bun runtime — data directory permissions
+### 1. Bun runtime — bind-mount permissions
 
-**Problem**
+Unraid host path mappings replace the ownership of directories created inside the image. The entrypoint starts as root only long enough to create /app/data and /app/data/workspaces when needed and assign ownership of those two mount-point directories to bun:bun. It does not recursively change ownership of workspace contents. Toonflow itself then runs as the non-root bun user.
 
-The application could encounter file permission errors when Bun attempted to write application settings or temporary files under the mounted `/app/data` directory. An example error is:
+### 2. Browser compatibility — runtime-only patch
 
-```text
-EACCES: Permission denied
-```
+At container startup, scripts/unraid-compat.mjs inspects the compiled frontend under /app/build/web. It applies narrowly scoped replacements to compiled JavaScript call sites for:
 
-**Fix**
+- crypto.subtle.digest("SHA-256", ...): use the native API when available, otherwise use a SHA-256 fallback with the same digest output.
+- crypto.randomUUID(): use the native API when available, otherwise generate a UUID v4 using the browser's cryptographically secure crypto.getRandomValues().
 
-The customized container startup process corrects ownership of the required application data directories before starting the application as the non-root `bun` user.
+The runtime script injects unraid-compat-browser.js before the application module scripts. It does not overwrite window.crypto, crypto.subtle, or browser security flags. It checks that the expected call sites exist, marks patched bundles for idempotency, and stops startup if the upstream build structure is not recognized.
 
-This is intended to allow Toonflow to write to Unraid host-mounted directories without running the application itself as root.
+### 3. HTTP limitations and HTTPS
 
-### 2. Local network access over HTTP — browser compatibility
+A private-LAN HTTP address is not automatically a browser secure context. This runtime patch only addresses the specific SHA-256 and UUID call sites described above. It does not make HTTP equivalent to HTTPS and does not bypass browser permission requirements for camera, microphone, service workers, clipboard access, notifications, or other secure-context APIs.
 
-**Problem**
+For the most complete browser feature support, use HTTPS through a trusted reverse proxy such as Nginx Proxy Manager. The Toonflow container can remain on its internal HTTP port.
 
-When Toonflow is opened through an Unraid server's local IP address over HTTP, the browser may not expose all Web Crypto APIs available in a secure context. In particular, the application may fail when calling `crypto.randomUUID()`.
+### 4. Server-side access controls
 
-**Fix**
+This fork does not add a blanket trusted-LAN bypass and does not set TOONFLOW_TRUSTED_NETWORKS. Upstream workspace, Origin, authentication, and device-link checks remain intact. Device interconnection is not enabled or relaxed by this fork.
 
-A frontend compatibility patch provides a `crypto.randomUUID()` fallback based on `crypto.getRandomValues()`. The Canvas query layer also uses a SHA-256 fallback when `crypto.subtle.digest()` is unavailable, preserving the original SHA-256 output and pagination-cursor behavior. Together, these changes address the Web Crypto APIs used by Canvas when accessing Toonflow over a local HTTP connection.
+### 5. Upstream updates
 
-These are browser-compatibility fallbacks, not security controls. They do not provide HTTPS or replace proper network security; use them only for trusted local network access.
-
----
+The Docker workflow checks out the exact upstream release, copies only the Dockerfile, entrypoint, and runtime compatibility scripts, and builds the image. It does not run a script that edits upstream TypeScript source files. A new upstream bundle that no longer matches the expected runtime patch signatures fails closed and requires review before publishing.
 
 ## Installation on Unraid
 
