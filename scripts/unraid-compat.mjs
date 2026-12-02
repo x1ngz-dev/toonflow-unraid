@@ -46,7 +46,7 @@ if (digestCount === 0 && uuidCount === 0) {
   }
 }
 
-const bridgeSource = resolve("/app/scripts", bridgeName);
+const bridgeSource = resolve(process.env.TOONFLOW_COMPAT_DIR || "/app/scripts", bridgeName);
 const bridgeTarget = join(webRoot, bridgeName);
 await writeFile(bridgeTarget, await readFile(bridgeSource, "utf8"));
 
