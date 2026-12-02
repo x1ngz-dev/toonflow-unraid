@@ -16,7 +16,7 @@ const configAnchor = 'const pairingKey = Symbol("mobileLinkPairing");';
 if (!server.includes(configAnchor)) throw new Error("Missing mobileLink runtime anchor.");
 server = server.replace(configAnchor, configAnchor + `
 
-const MOBILE_LINK_INTERNAL_PORT = 43123;
+const MOBILE_LINK_INTERNAL_PORT = 43124;
 const mobileLinkPublicPort = (() => {
   const raw = process.env.TOONFLOW_MOBILE_LINK_PORT || "43123";
   const port = Number(raw);
