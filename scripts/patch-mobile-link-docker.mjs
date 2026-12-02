@@ -31,7 +31,7 @@ if (mobileLinkPublicHost && isIP(mobileLinkPublicHost) === 0) {
 }
 function mobileLinkPublicAddress() {
   if (!mobileLinkPublicHost) return undefined;
-  const host = mobileLinkPublicHost.includes(":") ? `[${mobileLinkPublicHost}]` : mobileLinkPublicHost;
+  const host = mobileLinkPublicHost.includes(":") ? \\`[\\${mobileLinkPublicHost}]\\` : mobileLinkPublicHost;
   return \`http://\${host}:\${mobileLinkPublicPort}\`;
 }`);
 
