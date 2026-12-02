@@ -156,5 +156,77 @@ jobs:
           grep -Fq '__TOONFLOW_UNRAID_COMPAT__' /tmp/toonflow-compat.js
           docker exec --user bun toonflow-unraid-server-smoke bun -e 'require("node:fs").writeFileSync("/app/data/.server-smoke-write-test","ok")'
           echo "Real Toonflow server returned HTTP, served patched HTML and compatibility bridge, and Bun user wrote to /app/data."
+      - name: Chromium test on insecure LAN-style HTTP and secure localhost
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "127.0.0.1 toonflow.test" | sudo tee -a /etc/hosts >/dev/null
+          docker volume create toonflow-chromium-smoke-data
+          cleanup() {
+            docker logs toonflow-unraid-chromium-smoke 2>&1 | tail -n 100 || true
+            docker rm -f toonflow-unraid-chromium-smoke >/dev/null 2>&1 || true
+            docker volume rm -f toonflow-chromium-smoke-data >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run -d \
+            --name toonflow-unraid-chromium-smoke \
+            -p 3000:3000 \
+            -v toonflow-chromium-smoke-data:/app/data \
+            toonflow-unraid:validation
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ -o /dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:3000/ -o /dev/null
+          mkdir -p /tmp/toonflow-playwright
+          cd /tmp/toonflow-playwright
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright
+          npx playwright install --with-deps chromium
+          cat > chromium-smoke.cjs <<'NODE'
+          const { chromium } = require("playwright");
+          const assert = require("node:assert/strict");
+          (async () => {
+            const browser = await chromium.launch({ headless: true });
+            try {
+              const insecure = await browser.newPage();
+              const errors = [];
+              insecure.on("pageerror", e => errors.push(e.message));
+              await insecure.goto("http://toonflow.test:3000/", { waitUntil: "domcontentloaded", timeout: 60000 });
+              const insecureState = await insecure.evaluate(async () => {
+                const bridge = globalThis.__TOONFLOW_UNRAID_COMPAT__;
+                if (!bridge) throw new Error("Runtime bridge did not load on HTTP page");
+                if (isSecureContext) throw new Error("LAN-style HTTP origin unexpectedly treated as secure");
+                if (crypto.subtle) throw new Error("Expected Web Crypto subtle to be unavailable on insecure HTTP");
+                const enc = new TextEncoder();
+                const cases = ["", "abc", "繁體中文 / Toonflow / 🎬"];
+                const hashes = [];
+                for (const value of cases) {
+                  const bytes = enc.encode(value);
+                  const result = await bridge.digest("SHA-256", bytes);
+                  hashes.push(Array.from(new Uint8Array(result), b => b.toString(16).padStart(2,"0")).join(""));
+                }
+                const uuid = bridge.randomUUID();
+                return { secure: isSecureContext, subtleAvailable: !!crypto.subtle, getRandomValuesAvailable: typeof crypto.getRandomValues === "function", hashes, uuid, bridgeVersion: bridge.version };
+              });
+              assert.equal(insecureState.secure, false);
+              assert.equal(insecureState.subtleAvailable, false);
+              assert.equal(insecureState.getRandomValuesAvailable, true);
+              assert.equal(insecureState.hashes.length, 3);
+              assert.equal(insecureState.hashes[0], "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+              assert.equal(insecureState.hashes[1], "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+              assert.match(insecureState.hashes[2], /^[0-9a-f]{64}$/);
+              assert.match(insecureState.uuid, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+              const secure = await browser.newPage();
+              await secure.goto("http://localhost:3000/", { waitUntil: "domcontentloaded", timeout: 60000 });
+              const secureState = await secure.evaluate(() => ({ secure: isSecureContext, subtle: !!crypto.subtle, uuid: typeof crypto.randomUUID === "function" }));
+              assert.equal(secureState.secure, true);
+              assert.equal(secureState.subtle, true);
+              console.log(JSON.stringify({ insecureHttp: insecureState, secureLocalhost: secureState, pageErrors: errors }, null, 2));
+            } finally { await browser.close(); }
+          })().catch(e => { console.error(e); process.exit(1); });
+          NODE
+          node chromium-smoke.cjs
+
       - name: Confirm validation did not publish an image
         run: echo "Build validation completed with push=false; Docker Hub was not modified."
