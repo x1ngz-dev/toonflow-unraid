@@ -26,7 +26,7 @@ Please use it with care:
 
 ## What This Fork Changes
 
-This fork keeps the upstream Toonflow application source unchanged. The upstream release is checked out and built as-is; Unraid-specific compatibility work is applied to the compiled web assets when the container starts.
+The upstream Toonflow repository is not modified. The Docker build checks out a pinned upstream release and applies narrowly scoped, fail-closed compatibility patches to the checked-out source before compiling, plus the browser compatibility patch at container startup. The patches are maintained separately in this fork.
 
 ### 1. Bun runtime — bind-mount permissions
 
@@ -88,7 +88,26 @@ Add one TCP port mapping:
 | Container Port | `3000` |
 | Protocol | TCP |
 
-### 3. Path mappings
+
+### 3. Device interconnection (test image)
+
+The `device-link-test-v1` image adds a separate LAN-only device-interconnection entry point:
+
+| Setting | Value |
+|---|---|
+| Host Port | `43123` (default) |
+| Container Port | `43123` |
+| Protocol | TCP |
+| Device Link Host / IP | Your Unraid LAN IP, e.g. `192.168.1.102` |
+| Device Link Public Port | Must match the Host Port; default `43123` |
+
+The image's Nginx listens on container port `43123` and proxies to Toonflow's device-link listener on loopback port `43124`. The backend listener is not directly exposed on the container network. The Nginx listener applies the same private-network allowlist model as the Web UI entry point.
+
+Set `TOONFLOW_MOBILE_LINK_HOST` to the Unraid IP that other devices should use. Set `TOONFLOW_MOBILE_LINK_PORT` to the external Host Port. If you change the Host Port in Unraid, update the public-port variable to the same value. The pairing QR code and manual connection address use these settings. If the host variable is blank, Toonflow falls back to its network-interface discovery.
+
+This is a test-only feature. It does not update `latest` or stable version tags. Test pairing, device access, file/workspace operations, and revocation from a second device before relying on it. Do not forward port `43123` from your router to the public internet. The Nginx allowlist is network filtering, not per-user authentication; Toonflow's pairing token checks remain responsible for device authorization.
+
+### 4. Path mappings
 
 Add the following two **Read/Write** path mappings.
 
@@ -114,13 +133,13 @@ These mappings keep application data and workspace files outside the container s
 
 **Important:** The Workspaces mapping is nested under the `/app/data` container path. Keep both mappings as shown if you want to use the same directory layout.
 
-### 4. Network access and security
+### 5. Network access and security
 
 No trusted-network bypass is enabled by this fork. Do not add `TOONFLOW_TRUSTED_NETWORKS` to the container. Upstream Origin, workspace, authentication, and device-link checks remain unchanged. This deployment does not require Toonflow device interconnection.
 
 For browser features that require a secure context, use HTTPS through a trusted reverse proxy. The runtime compatibility patch does not turn a private HTTP address into HTTPS.
 
-### 5. Start Toonflow
+### 6. Start Toonflow
 
 Click **Apply** and wait for the image to download and the container to start.
 
