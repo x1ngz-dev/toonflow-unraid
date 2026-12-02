@@ -41,13 +41,13 @@ jobs:
           if [[ "$draft" != "false" || "$prerelease" != "false" ]]; then echo "::error::Latest upstream release is not stable."; exit 1; fi
           if [[ ! "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then echo "::error::Unexpected upstream release tag: $tag"; exit 1; fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=\${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
 
       - name: Check out exact upstream release source
         uses: actions/checkout@v6
         with:
           repository: HBAI-Ltd/Toonflow-app
-          ref: \${{ steps.release.outputs.tag }}
+          ref: ${{ steps.release.outputs.tag }}
           path: source
           fetch-depth: 1
 
