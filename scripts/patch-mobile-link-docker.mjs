@@ -68,8 +68,11 @@ server = server.replace(
   'conf.set("mobileLink", { ...getMobileLinkConfig(), enabled: value.enabled, port: value.port, publicUrl, directories: [...new Set(directories)] });',
   'conf.set("mobileLink", { ...getMobileLinkConfig(), enabled: value.enabled, port: MOBILE_LINK_INTERNAL_PORT, publicUrl, directories: [...new Set(directories)] });'
 );
+const listenerBind = 'listener.server.listen(port, "0.0.0.0", () => {';
+if (!server.includes(listenerBind)) throw new Error("Unexpected mobile-link listener bind; refusing patch.");
+server = server.replace(listenerBind, 'listener.server.listen(port, "127.0.0.1", () => {');
 if (server === serverOriginal) throw new Error("No server changes were applied.");
-if (!server.includes("port: mobileLinkPublicPort") || !server.includes("listen(app, MOBILE_LINK_INTERNAL_PORT)")) {
+if (!server.includes("port: mobileLinkPublicPort") || !server.includes("listen(app, MOBILE_LINK_INTERNAL_PORT)") || !server.includes('listener.server.listen(port, "127.0.0.1"')) {
   throw new Error("Server patch validation failed.");
 }
 
