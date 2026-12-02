@@ -15,9 +15,9 @@ The image has been tested in the maintainer's Unraid environment, but this does 
 
 Please use it with care:
 
-- Review the Docker configuration and source changes before deploying.
+- Review the Docker configuration and runtime compatibility scripts before deploying.
 - Back up your application data and workspace files before installation or upgrades.
-- The Canvas SHA-256 fallback is regression-tested against Node's native crypto implementation in the Docker build workflow.
+- Runtime compatibility changes are covered by a dedicated regression-test workflow; check its result before deploying.
 - AI-assisted code can contain mistakes, bugs, or security weaknesses.
 - Test updates in a non-critical environment before relying on them.
 - Do not expose the application directly to the public internet without independently evaluating authentication, access controls, and network security.
@@ -114,27 +114,11 @@ These mappings keep application data and workspace files outside the container s
 
 **Important:** The Workspaces mapping is nested under the `/app/data` container path. Keep both mappings as shown if you want to use the same directory layout.
 
-### 4. Trusted networks for plugin management (optional)
+### 4. Network access and security
 
-By default, tool/plugin configuration remains restricted to Toonflow's original local-management check. To allow a private Unraid deployment to manage built-in tool settings from selected LAN or Tailscale clients, add this environment variable in the Unraid Docker template:
+No trusted-network bypass is enabled by this fork. Do not add `TOONFLOW_TRUSTED_NETWORKS` to the container. Upstream Origin, workspace, authentication, and device-link checks remain unchanged. This deployment does not require Toonflow device interconnection.
 
-| Setting | Value |
-|---|---|
-| Name | `TOONFLOW_TRUSTED_NETWORKS` |
-| Key | `TOONFLOW_TRUSTED_NETWORKS` |
-| Example Value | `192.168.1.0/24,100.101.102.103/32` |
-
-The value is a comma-separated list of IPv4 or IPv6 CIDR networks. Replace the example LAN subnet with your actual home subnet. Replace `100.101.102.103/32` with the Tailscale IP address of each device that should be allowed to manage tools. Use `/32` for one IPv4 device; add multiple addresses separated by commas when needed.
-
-For convenience, a broader Tailscale CGNAT range such as `100.64.0.0/10` can be used, but it is much broader than a single tailnet device address. Prefer specific Tailscale device IPs or a narrowly scoped subnet whenever possible.
-
-Leave the variable unset or empty to keep the original local-only behavior. Changes require recreating/restarting the container.
-
-**Security notes**
-- This setting grants tool configuration access, including the ability to save API keys. Only list networks/devices you trust.
-- The permission check uses the TCP peer address seen by the Toonflow container and does not trust client-supplied forwarding headers. If you put a reverse proxy or another network layer in front of Toonflow, verify which source address reaches the container before relying on this setting.
-- Keep Toonflow private. This setting is not a substitute for authentication, firewall rules, Tailscale ACLs, or safe network design, and must not be used to expose the service to the public internet.
-- The existing same-origin check and multi-tenant restrictions remain in place. This setting only broadens the trusted source-network check for tool configuration; it does not make arbitrary remote clients trusted.
+For browser features that require a secure context, use HTTPS through a trusted reverse proxy. The runtime compatibility patch does not turn a private HTTP address into HTTPS.
 
 ### 5. Start Toonflow
 
