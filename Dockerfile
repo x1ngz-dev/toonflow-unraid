@@ -11,7 +11,8 @@ COPY . .
 
 RUN bun install --frozen-lockfile
 
-RUN bun run build:server \
+RUN bun /app/scripts/patch-mobile-link-docker.mjs \
+    && bun run build:server \
     && mkdir -p data/workspaces/myProject \
     && chown -R bun:bun data
 
@@ -23,8 +24,10 @@ RUN chmod 0755 /usr/local/bin/toonflow-entrypoint \
 ENV NODE_ENV=production
 ENV TOONFLOW_DATA_DIR=/app/data
 ENV TOONFLOW_SERVER_PORT=3001
+ENV TOONFLOW_MOBILE_LINK_HOST=
+ENV TOONFLOW_MOBILE_LINK_PORT=43123
 
-EXPOSE 3000
+EXPOSE 3000 43123
 
 ENTRYPOINT ["/usr/local/bin/toonflow-entrypoint"]
 CMD ["bun", "build/server/index.js"]
