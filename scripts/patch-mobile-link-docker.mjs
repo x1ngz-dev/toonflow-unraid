@@ -32,7 +32,7 @@ if (mobileLinkPublicHost && isIP(mobileLinkPublicHost) === 0) {
 function mobileLinkPublicAddress() {
   if (!mobileLinkPublicHost) return undefined;
   const host = mobileLinkPublicHost.includes(":") ? `[${mobileLinkPublicHost}]` : mobileLinkPublicHost;
-  return `http://${host}:${mobileLinkPublicPort}`;
+  return \`http://\${host}:\${mobileLinkPublicPort}\`;
 }`);
 
 const defaultConfig = 'return conf.get("mobileLink", { enabled: false, port: 43123, publicUrl: "", directories: [], devices: [] });';
