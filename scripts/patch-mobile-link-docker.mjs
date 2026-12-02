@@ -57,7 +57,7 @@ server = server.replace(
   'const listener = await listen(app, MOBILE_LINK_INTERNAL_PORT);'
 );
 server = server.replace(
-  'const replaceListener = value.enabled && (!runtime.listener || config.port !== value.port);',
+  'const config = getMobileLinkConfig();\\n    const replaceListener = value.enabled && (!runtime.listener || config.port !== value.port);',
   'const replaceListener = value.enabled && !runtime.listener;'
 );
 server = server.replace(
