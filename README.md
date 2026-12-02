@@ -49,11 +49,11 @@ For the most complete browser feature support, use HTTPS through a trusted rever
 
 ### 4. Server-side access controls
 
-This fork does not add a blanket trusted-LAN bypass and does not set TOONFLOW_TRUSTED_NETWORKS. Upstream workspace, Origin, authentication, and device-link checks remain intact. Device interconnection is not enabled or relaxed by this fork.
+This fork does not add a blanket trusted-LAN bypass and does not set TOONFLOW_TRUSTED_NETWORKS. Upstream workspace, Origin, authentication, and device-link checks remain intact. The test image routes device-interconnection traffic through a separate LAN-filtered Nginx listener; it does not bypass upstream pairing or device-token authorization.
 
 ### 5. Upstream updates
 
-The Docker workflow checks out the exact upstream release, copies only the Dockerfile, entrypoint, and runtime compatibility scripts, and builds the image. It does not run a script that edits upstream TypeScript source files. A new upstream bundle that no longer matches the expected runtime patch signatures fails closed and requires review before publishing.
+The Docker workflow checks out the exact upstream release and applies the fork's compatibility scripts before building. The device-link source patch verifies expected upstream code anchors and stops the build if the upstream implementation changes. Browser runtime patches likewise validate expected bundle signatures and stop container startup if the compiled frontend no longer matches. Review and test each upstream update before publishing.
 
 ## Installation on Unraid
 
