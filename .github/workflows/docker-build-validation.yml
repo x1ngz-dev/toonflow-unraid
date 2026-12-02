@@ -215,7 +215,7 @@ jobs:
               assert.equal(insecureState.hashes.length, 3);
               assert.equal(insecureState.hashes[0], "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
               assert.equal(insecureState.hashes[1], "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-              assert.match(insecureState.hashes[2], /^[0-9a-f]{64}$/);
+              assert.equal(insecureState.hashes[2], "646d73b8daad3e2640fa5ea2597db1f0af655245cbb4befa144349e598ecc5a6");
               assert.match(insecureState.uuid, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
               const secure = await browser.newPage();
               await secure.goto("http://localhost:3000/", { waitUntil: "domcontentloaded", timeout: 60000 });
