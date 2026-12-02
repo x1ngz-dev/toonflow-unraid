@@ -117,5 +117,44 @@ jobs:
               console.log(JSON.stringify({uid,htmlEntrypoints:html.length,jsBundles:js.length,workspaceWritable:true,patchApplied:true}));
             '
 
+      - name: Start the real Toonflow server and verify HTTP
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker volume create toonflow-server-smoke-data
+          cleanup() {
+            docker logs toonflow-unraid-server-smoke 2>&1 | tail -n 100 || true
+            docker rm -f toonflow-unraid-server-smoke >/dev/null 2>&1 || true
+            docker volume rm -f toonflow-server-smoke-data >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run -d \
+            --name toonflow-unraid-server-smoke \
+            -p 127.0.0.1:3000:3000 \
+            -v toonflow-server-smoke-data:/app/data \
+            toonflow-unraid:validation
+          ready=false
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent --show-error http://127.0.0.1:3000/ -o /tmp/toonflow-index.html 2>/dev/null; then
+              ready=true
+              break
+            fi
+            if [[ "$(docker inspect -f '{{.State.Running}}' toonflow-unraid-server-smoke)" != "true" ]]; then
+              echo "::error::Toonflow server process exited before becoming ready."
+              docker logs toonflow-unraid-server-smoke
+              exit 1
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "true" ]]; then
+            echo "::error::Toonflow did not return HTTP successfully within 120 seconds."
+            docker logs toonflow-unraid-server-smoke
+            exit 1
+          fi
+          grep -Eiq '<!doctype html|<html' /tmp/toonflow-index.html
+          curl --fail --silent --show-error http://127.0.0.1:3000/unraid-compat-browser.js -o /tmp/toonflow-compat.js
+          grep -Fq '__TOONFLOW_UNRAID_COMPAT__' /tmp/toonflow-compat.js
+          docker exec --user bun toonflow-unraid-server-smoke bun -e 'require("node:fs").writeFileSync("/app/data/.server-smoke-write-test","ok")'
+          echo "Real Toonflow server returned HTTP, served patched HTML and compatibility bridge, and Bun user wrote to /app/data."
       - name: Confirm validation did not publish an image
         run: echo "Build validation completed with push=false; Docker Hub was not modified."
