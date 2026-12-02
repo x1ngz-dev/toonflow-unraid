@@ -135,7 +135,7 @@ These mappings keep application data and workspace files outside the container s
 
 ### 5. Network access and security
 
-No trusted-network bypass is enabled by this fork. Do not add `TOONFLOW_TRUSTED_NETWORKS` to the container. Upstream Origin, workspace, authentication, and device-link checks remain unchanged. This deployment does not require Toonflow device interconnection.
+No trusted-network bypass is enabled by this fork. Do not add `TOONFLOW_TRUSTED_NETWORKS` to the container. Upstream Origin, workspace, authentication, and device-link checks remain unchanged. Device interconnection is optional; only publish its separate TCP port when you intend to use it.
 
 For browser features that require a secure context, use HTTPS through a trusted reverse proxy. The runtime compatibility patch does not turn a private HTTP address into HTTPS.
 
