@@ -29,8 +29,10 @@ RUN cp apps/server/src/lib/platform.ts /tmp/toonflow-platform.ts \
     && bun run build:server \
     && cp /tmp/toonflow-platform.ts apps/server/src/lib/platform.ts \
     && rm /tmp/toonflow-platform.ts \
-    && mkdir -p data/workspaces/myProject \
-    && chown -R bun:bun data
+    && mkdir -p build/server/pluginResources/trumanMap data/workspaces/myProject \
+    && printf '%s\\n' '{"private":true,"type":"module","dependencies":{"@instruktlabs/kiln":"1.6.0"}}' > build/server/pluginResources/trumanMap/package.json \
+    && (cd build/server/pluginResources/trumanMap && bun install --production --ignore-scripts --no-progress) \
+    && chown -R bun:bun build/server/pluginResources data
 
 COPY docker-entrypoint.sh /usr/local/bin/toonflow-entrypoint
 COPY docker/nginx.conf /etc/nginx/nginx.conf
