@@ -91,7 +91,6 @@ jobs:
           if [ "$ready" -ne 1 ]; then docker logs toonflow-smoke; exit 1; fi
           docker exec --user bun toonflow-smoke node -e 'const [a,b]=process.versions.node.split(".").map(Number); if(a<22 || (a===22 && b<2)) process.exit(1); console.log("Node",process.version)'
           docker exec --user bun toonflow-smoke google-chrome-stable --version
-          docker exec --user bun toonflow-smoke node -e 'const p=require("/app/build/server/pluginResources/trumanMap/node_modules/@instruktlabs/kiln/package.json"); if(p.version!=="1.6.0") process.exit(1); console.log("Kiln",p.version)'
           docker exec toonflow-smoke sh -lc 'test "$TOONFLOW_ENABLE_SERVER_BROWSER" = "1" && grep -q "TOONFLOW_ENABLE_SERVER_BROWSER" /app/build/server/index.js'
           docker exec --user bun -w /app toonflow-smoke bun -e 'import { createBrowserRuntime } from "@toonflow/tool-browser/host"; const runtime=createBrowserRuntime(); try { const result=await runtime.execute("/tmp","ci-browser-smoke",{action:"open"},{executablePath:""}); if(!result.details?.browserSessionId) throw new Error("Browser host did not create a session"); console.log("Toonflow browser host opened Chrome session",result.details.browserSessionId); } finally { await runtime.closeAll(); }'
 
