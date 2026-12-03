@@ -33,6 +33,17 @@
     var s=Array.from(b,v=>v.toString(16).padStart(2,"0")).join("");
     return s.slice(0,8)+"-"+s.slice(8,12)+"-"+s.slice(12,16)+"-"+s.slice(16,20)+"-"+s.slice(20);
   }
+  // HTTP on a private LAN is not a secure context, so some browsers expose
+  // crypto.getRandomValues() but omit crypto.randomUUID(). Patch the native
+  // Crypto object before dynamically loaded remote node scripts execute.
+  if(root.crypto&&typeof root.crypto.randomUUID!=="function"){
+    var installed=false;
+    try{Object.defineProperty(root.crypto,"randomUUID",{configurable:true,writable:true,value:randomUUID});installed=typeof root.crypto.randomUUID==="function";}catch(e){}
+    if(!installed){
+      try{var cryptoPrototype=Object.getPrototypeOf(root.crypto);Object.defineProperty(cryptoPrototype,"randomUUID",{configurable:true,writable:true,value:randomUUID});installed=typeof root.crypto.randomUUID==="function";}catch(e){}
+    }
+    if(!installed)console.warn("[Toonflow Unraid] Could not install crypto.randomUUID compatibility fallback.");
+  }
   root.__TOONFLOW_UNRAID_COMPAT__=Object.freeze({digest:digest,randomUUID:randomUUID,version:1});
   console.info("[Toonflow Unraid] Runtime bridge loaded; secureContext="+!!root.isSecureContext);
 })(globalThis);
