@@ -33,8 +33,9 @@ RUN cp apps/server/src/lib/platform.ts /tmp/toonflow-platform.ts \
     && chown -R bun:bun data
 
 COPY docker-entrypoint.sh /usr/local/bin/toonflow-entrypoint
+COPY docker/chrome-wrapper.sh /usr/local/bin/google-chrome
 COPY docker/nginx.conf /etc/nginx/nginx.conf
-RUN chmod 0755 /usr/local/bin/toonflow-entrypoint \
+RUN chmod 0755 /usr/local/bin/toonflow-entrypoint /usr/local/bin/google-chrome \
     && nginx -t
 
 ENV NODE_ENV=production
