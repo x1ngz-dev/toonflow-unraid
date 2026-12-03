@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: toonflow-lan-proxy-test-publish-v4
+  group: toonflow-lan-proxy-test-publish-v5
   cancel-in-progress: false
 
 jobs:
@@ -44,7 +44,9 @@ jobs:
           cp custom/scripts/unraid-compat-browser.js source/scripts/
           cp custom/scripts/enable-server-browser-build.mjs source/scripts/
           cp custom/docker/nginx.conf source/docker/nginx.conf
+          cp custom/docker/chrome-wrapper.sh source/docker/chrome-wrapper.sh
           bash -n source/docker-entrypoint.sh
+          sh -n source/docker/chrome-wrapper.sh
           node --check source/scripts/unraid-compat.mjs
           node --check source/scripts/unraid-compat-browser.js
           node --check source/scripts/enable-server-browser-build.mjs
@@ -68,18 +70,18 @@ jobs:
           file: source/Dockerfile
           platforms: linux/amd64
           push: true
-          tags: x1ngz/toonflow-unraid:lan-proxy-test-v4
+          tags: x1ngz/toonflow-unraid:lan-proxy-test-v5
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Pull image for runtime smoke tests
-        run: docker pull x1ngz/toonflow-unraid:lan-proxy-test-v4
+        run: docker pull x1ngz/toonflow-unraid:lan-proxy-test-v5
 
       - name: Smoke-test app, Chrome, Node 22 and Puppeteer as the Bun user
         shell: bash
         run: |
           set -euo pipefail
-          docker run -d --name toonflow-smoke -p 127.0.0.1:3300:3000 x1ngz/toonflow-unraid:lan-proxy-test-v4
+          docker run -d --name toonflow-smoke -p 127.0.0.1:3300:3000 x1ngz/toonflow-unraid:lan-proxy-test-v5
           cleanup() { docker rm -f toonflow-smoke >/dev/null 2>&1 || true; }
           trap cleanup EXIT
           ready=0
@@ -96,7 +98,7 @@ jobs:
 
       - name: Report published test image
         run: |
-          echo "Published x1ngz/toonflow-unraid:lan-proxy-test-v4"
+          echo "Published x1ngz/toonflow-unraid:lan-proxy-test-v5"
           echo "Upstream: HBAI-Ltd/Toonflow-app v2.0.12"
-          echo "Includes built-in Puppeteer browser host, Chromium, Node.js 22 for TrumanMap/Kiln, and runtime-only remote-node crypto compatibility."
+          echo "Includes built-in Puppeteer browser host, Docker-compatible Chrome launcher, Node.js 22 for TrumanMap/Kiln, and runtime-only remote-node crypto compatibility."
           echo "The latest and version tags were not modified."
