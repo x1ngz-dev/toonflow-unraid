@@ -27,7 +27,8 @@
     try{return Promise.resolve(sha256(data));}catch(e){return Promise.reject(e);}
   }
   function randomUUID(){
-    if(root.crypto&&typeof root.crypto.randomUUID==="function")return root.crypto.randomUUID();
+    // This function is also installed as crypto.randomUUID when the native
+    // method is missing. Never call crypto.randomUUID from inside the fallback.
     if(!root.crypto||typeof root.crypto.getRandomValues!=="function")throw new Error("Secure random generation unavailable; use HTTPS or a supported browser.");
     var b=root.crypto.getRandomValues(new Uint8Array(16));b[6]=(b[6]&15)|64;b[8]=(b[8]&63)|128;
     var s=Array.from(b,v=>v.toString(16).padStart(2,"0")).join("");
