@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: toonflow-lan-proxy-test-publish-v3
+  group: toonflow-lan-proxy-test-publish-v4
   cancel-in-progress: false
 
 jobs:
@@ -68,18 +68,18 @@ jobs:
           file: source/Dockerfile
           platforms: linux/amd64
           push: true
-          tags: x1ngz/toonflow-unraid:lan-proxy-test-v3
+          tags: x1ngz/toonflow-unraid:lan-proxy-test-v4
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Pull image for runtime smoke tests
-        run: docker pull x1ngz/toonflow-unraid:lan-proxy-test-v3
+        run: docker pull x1ngz/toonflow-unraid:lan-proxy-test-v4
 
       - name: Smoke-test app, Chrome, Node 22 and Puppeteer as the Bun user
         shell: bash
         run: |
           set -euo pipefail
-          docker run -d --name toonflow-smoke -p 127.0.0.1:3300:3000 x1ngz/toonflow-unraid:lan-proxy-test-v3
+          docker run -d --name toonflow-smoke -p 127.0.0.1:3300:3000 x1ngz/toonflow-unraid:lan-proxy-test-v4
           cleanup() { docker rm -f toonflow-smoke >/dev/null 2>&1 || true; }
           trap cleanup EXIT
           ready=0
@@ -92,11 +92,11 @@ jobs:
           docker exec --user bun toonflow-smoke node -e 'const [a,b]=process.versions.node.split(".").map(Number); if(a<22 || (a===22 && b<2)) process.exit(1); console.log("Node",process.version)'
           docker exec --user bun toonflow-smoke google-chrome-stable --version
           docker exec toonflow-smoke sh -lc 'test "$TOONFLOW_ENABLE_SERVER_BROWSER" = "1" && grep -q "TOONFLOW_ENABLE_SERVER_BROWSER" /app/build/server/index.js'
-          docker exec --user bun -w /app toonflow-smoke bun -e 'import { createBrowserRuntime } from "@toonflow/tool-browser/host"; const runtime=createBrowserRuntime(); try { const result=await runtime.execute("/tmp","ci-browser-smoke",{action:"open"},{executablePath:""}); if(!result.details?.browserSessionId) throw new Error("Browser host did not create a session"); console.log("Toonflow browser host opened Chrome session",result.details.browserSessionId); } finally { await runtime.closeAll(); }'
+          docker exec --user bun -w /app toonflow-smoke bun -e 'import { createBrowserRuntime } from "./packages/tools/browser/src/host.ts"; const runtime=createBrowserRuntime(); try { const result=await runtime.execute("/tmp","ci-browser-smoke",{action:"open"},{executablePath:""}); if(!result.details?.browserSessionId) throw new Error("Browser host did not create a session"); console.log("Toonflow browser host opened Chrome session",result.details.browserSessionId); } finally { await runtime.closeAll(); }'
 
       - name: Report published test image
         run: |
-          echo "Published x1ngz/toonflow-unraid:lan-proxy-test-v3"
+          echo "Published x1ngz/toonflow-unraid:lan-proxy-test-v4"
           echo "Upstream: HBAI-Ltd/Toonflow-app v2.0.12"
           echo "Includes built-in Puppeteer browser host, Chromium, Node.js 22 for TrumanMap/Kiln, and runtime-only remote-node crypto compatibility."
           echo "The latest and version tags were not modified."
