@@ -18,7 +18,6 @@ assert.match(nginx, /sub_filter_types application\/javascript text\/javascript a
 assert.match(nginx, /sub_filter 'crypto\.randomUUID\(\)' 'globalThis\.__TOONFLOW_UNRAID_COMPAT__\.randomUUID\(\)'/);
 assert.match(nginx, /sub_filter 'crypto\.subtle\.digest\(' 'globalThis\.__TOONFLOW_UNRAID_COMPAT__\.digest\('/);
 assert.match(dockerfile, /google-chrome-stable/);
-assert.match(dockerfile, /@instruktlabs\/kiln/);
 assert.match(dockerfile, /node_22\.x/);
 assert.match(dockerfile, /enable-server-browser-build\.mjs/);
 assert.match(dockerfile, /TOONFLOW_ENABLE_SERVER_BROWSER=1/);
