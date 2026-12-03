@@ -1,7 +1,10 @@
-name: Publish LAN reverse-proxy test image
+name: Publish LAN proxy, browser and white-model test image
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - lan-proxy-test
 
 permissions:
   contents: read
@@ -12,7 +15,7 @@ concurrency:
 
 jobs:
   build-and-publish:
-    name: Build and publish isolated LAN proxy test image
+    name: Build, smoke-test and publish isolated Unraid test image
     runs-on: ubuntu-latest
     steps:
       - name: Check out this isolated test branch
@@ -39,11 +42,14 @@ jobs:
           mkdir -p source/scripts source/docker
           cp custom/scripts/unraid-compat.mjs source/scripts/
           cp custom/scripts/unraid-compat-browser.js source/scripts/
+          cp custom/scripts/enable-server-browser-build.mjs source/scripts/
           cp custom/docker/nginx.conf source/docker/nginx.conf
           bash -n source/docker-entrypoint.sh
           node --check source/scripts/unraid-compat.mjs
           node --check source/scripts/unraid-compat-browser.js
+          node --check source/scripts/enable-server-browser-build.mjs
           node custom/scripts/test-unraid-compat.mjs
+          node custom/scripts/test-server-browser-build.mjs
           node custom/scripts/test-lan-proxy.mjs
 
       - name: Set up Docker Buildx
@@ -55,20 +61,42 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push isolated LAN proxy test image
+      - name: Build and push isolated browser and white-model test image
         uses: docker/build-push-action@v7
         with:
           context: source
           file: source/Dockerfile
           platforms: linux/amd64
           push: true
-          tags: x1ngz/toonflow-unraid:lan-proxy-test-v1
+          tags: x1ngz/toonflow-unraid:lan-proxy-test-v2
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Pull image for runtime smoke tests
+        run: docker pull x1ngz/toonflow-unraid:lan-proxy-test-v2
+
+      - name: Smoke-test app, Chrome, Node 22 and Puppeteer as the Bun user
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name toonflow-smoke -p 127.0.0.1:3300:3000 x1ngz/toonflow-unraid:lan-proxy-test-v2
+          cleanup() { docker rm -f toonflow-smoke >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          ready=0
+          for _ in $(seq 1 90); do
+            if curl --silent --fail http://127.0.0.1:3300/ >/dev/null; then ready=1; break; fi
+            if [ "$(docker inspect -f '{{.State.Running}}' toonflow-smoke)" != "true" ]; then docker logs toonflow-smoke; exit 1; fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then docker logs toonflow-smoke; exit 1; fi
+          docker exec --user bun toonflow-smoke node -e 'const [a,b]=process.versions.node.split(".").map(Number); if(a<22 || (a===22 && b<2)) process.exit(1); console.log("Node",process.version)'
+          docker exec --user bun toonflow-smoke google-chrome-stable --version
+          docker exec --user bun -w /app toonflow-smoke bun -e 'import puppeteer from "puppeteer-core"; const browser=await puppeteer.launch({executablePath:"/usr/bin/google-chrome-stable",headless:true,args:["--no-first-run","--no-default-browser-check","--disable-blink-features=AutomationControlled","--window-size=1280,800","--screen-info={1280x800}"]}); const page=await browser.newPage(); await page.goto("data:text/html,<title>Toonflow Browser Smoke Test</title>"); if(await page.title()!=="Toonflow Browser Smoke Test") throw new Error("Chromium page test failed"); await browser.close(); console.log("Puppeteer/Chrome launch and page test passed")'
+          docker exec toonflow-smoke sh -lc 'test "$TOONFLOW_ENABLE_SERVER_BROWSER" = "1"'
+
       - name: Report published test image
         run: |
-          echo "Published x1ngz/toonflow-unraid:lan-proxy-test-v1"
+          echo "Published x1ngz/toonflow-unraid:lan-proxy-test-v2"
           echo "Upstream: HBAI-Ltd/Toonflow-app v2.0.12"
-          echo "Bundled LAN-only Nginx reverse proxy."
+          echo "Includes built-in Puppeteer browser host, Chromium, Node.js 22 for TrumanMap/Kiln, and runtime-only remote-node crypto compatibility."
           echo "The latest and version tags were not modified."
