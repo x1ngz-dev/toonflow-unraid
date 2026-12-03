@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: toonflow-lan-proxy-test-publish
+  group: toonflow-lan-proxy-test-publish-v3
   cancel-in-progress: false
 
 jobs:
@@ -68,18 +68,18 @@ jobs:
           file: source/Dockerfile
           platforms: linux/amd64
           push: true
-          tags: x1ngz/toonflow-unraid:lan-proxy-test-v2
+          tags: x1ngz/toonflow-unraid:lan-proxy-test-v3
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Pull image for runtime smoke tests
-        run: docker pull x1ngz/toonflow-unraid:lan-proxy-test-v2
+        run: docker pull x1ngz/toonflow-unraid:lan-proxy-test-v3
 
       - name: Smoke-test app, Chrome, Node 22 and Puppeteer as the Bun user
         shell: bash
         run: |
           set -euo pipefail
-          docker run -d --name toonflow-smoke -p 127.0.0.1:3300:3000 x1ngz/toonflow-unraid:lan-proxy-test-v2
+          docker run -d --name toonflow-smoke -p 127.0.0.1:3300:3000 x1ngz/toonflow-unraid:lan-proxy-test-v3
           cleanup() { docker rm -f toonflow-smoke >/dev/null 2>&1 || true; }
           trap cleanup EXIT
           ready=0
@@ -96,7 +96,7 @@ jobs:
 
       - name: Report published test image
         run: |
-          echo "Published x1ngz/toonflow-unraid:lan-proxy-test-v2"
+          echo "Published x1ngz/toonflow-unraid:lan-proxy-test-v3"
           echo "Upstream: HBAI-Ltd/Toonflow-app v2.0.12"
           echo "Includes built-in Puppeteer browser host, Chromium, Node.js 22 for TrumanMap/Kiln, and runtime-only remote-node crypto compatibility."
           echo "The latest and version tags were not modified."
