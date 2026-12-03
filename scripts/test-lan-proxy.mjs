@@ -6,7 +6,7 @@ const dockerfile = await readFile(new URL("../Dockerfile", import.meta.url), "ut
 const entrypoint = await readFile(new URL("../docker-entrypoint.sh", import.meta.url), "utf8");
 
 for (const cidr of ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]) {
-  assert.ok(nginx.includes(`allow ${cidr};`), `missing LAN allowlist ${cidr}`);
+  assert.ok(nginx.includes(\`allow \${cidr};\`), \`missing LAN allowlist \${cidr}\`);
 }
 assert.match(nginx, /deny all;/);
 assert.match(nginx, /proxy_pass http:\/\/127\.0\.0\.1:3001/);
@@ -18,8 +18,8 @@ assert.match(nginx, /sub_filter_types application\/javascript text\/javascript a
 assert.match(nginx, /sub_filter 'crypto\.randomUUID\(\)' 'globalThis\.__TOONFLOW_UNRAID_COMPAT__\.randomUUID\(\)'/);
 assert.match(nginx, /sub_filter 'crypto\.subtle\.digest\(' 'globalThis\.__TOONFLOW_UNRAID_COMPAT__\.digest\('/);
 assert.match(dockerfile, /google-chrome-stable/);
-assert.match(dockerfile, /@instruktlabs\\/kiln/);
-assert.match(dockerfile, /build\\/server\\/pluginResources\\/trumanMap/);
+assert.match(dockerfile, /@instruktlabs\/kiln/);
+assert.match(dockerfile, /build\/server\/pluginResources\/trumanMap/);
 assert.match(dockerfile, /node_22\.x/);
 assert.match(dockerfile, /enable-server-browser-build\.mjs/);
 assert.match(dockerfile, /TOONFLOW_ENABLE_SERVER_BROWSER=1/);
