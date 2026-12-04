@@ -1,6 +1,11 @@
 name: Build official Toonflow release for Unraid
 
 on:
+  push:
+    branches:
+      - master
+    paths:
+      - ".github/workflows/upstream-release.yml"
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
