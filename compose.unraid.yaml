@@ -5,7 +5,7 @@ services:
     init: true
     restart: unless-stopped
     ports:
-      - "3003:8443"
+      - "3000:8443"
     environment:
       TOONFLOW_SERVER_PORT: "3001"
       # Replace with the DNS/IP SANs that match the URL used by your clients.
