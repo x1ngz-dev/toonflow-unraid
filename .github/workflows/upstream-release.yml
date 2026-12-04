@@ -6,6 +6,9 @@ on:
       - master
     paths:
       - ".github/workflows/upstream-release.yml"
+      - "Dockerfile"
+      - "docker-entrypoint.sh"
+      - "docker/nginx.conf"
   schedule:
     - cron: "17 */6 * * *"
   workflow_dispatch:
