@@ -4,9 +4,19 @@ services:
     init: true
     restart: unless-stopped
     ports:
-      - "127.0.0.1:3000:3000"
+      # Map a host port of your choice to container HTTPS port 8443.
+      - "3003:8443"
+    environment:
+      TOONFLOW_SERVER_PORT: "3001"
+      # Include the Unraid LAN IP as an IP SAN when generating a self-signed
+      # certificate, e.g. "DNS:localhost,IP:127.0.0.1,IP:192.0.2.10".
+      TOONFLOW_TLS_SAN: "DNS:localhost,IP:127.0.0.1"
     volumes:
       - toonflowData:/app/data
+      - toonflowWorkspaces:/app/data/workspaces
+      - toonflowCerts:/etc/nginx/certs
 
 volumes:
   toonflowData:
+  toonflowWorkspaces:
+  toonflowCerts:
