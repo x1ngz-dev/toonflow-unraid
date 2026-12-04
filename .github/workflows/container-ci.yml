@@ -102,3 +102,29 @@ jobs:
       - name: Stop test container
         if: always()
         run: docker rm -f toonflow-ci || true
+
+      # Publish only the exact image that passed the smoke tests above.
+      # Pull requests and manual runs from other branches never publish.
+      - name: Log in to Docker Hub
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/unraid-rebuild'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push tested image to Docker Hub
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/unraid-rebuild'
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE="x1ngz/toonflow-unraid"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          docker tag toonflow-unraid:ci "${IMAGE}:latest"
+          docker tag toonflow-unraid:ci "${IMAGE}:${SHORT_SHA}"
+          docker push "${IMAGE}:latest"
+          docker push "${IMAGE}:${SHORT_SHA}"
+          {
+            echo "### Docker Hub publish"
+            echo "- Image: ${IMAGE}:latest"
+            echo "- Immutable commit tag: ${IMAGE}:${SHORT_SHA}"
+          } >> "$GITHUB_STEP_SUMMARY"
