@@ -1,4 +1,4 @@
-name: Build official Toonflow release for Unraid
+name: Build and publish official Toonflow release
 
 on:
   push:
@@ -26,10 +26,10 @@ jobs:
   build-and-publish:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out integration configuration
+      - name: Check out deployment configuration
         uses: actions/checkout@v4
         with:
-          ref: unraid-rebuild
+          ref: master
           path: custom
 
       - name: Resolve official latest release
@@ -53,7 +53,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache/upstream-release
-          key: toonflow-upstream-release-${{ steps.upstream.outputs.tag }}
+          key: toonflow-upstream-release-${{ steps.upstream.outputs.tag }}-${{ hashFiles('custom/Dockerfile', 'custom/docker-entrypoint.sh', 'custom/docker/nginx.conf') }}
 
       - name: Record release marker
         if: steps.release-cache.outputs.cache-hit != 'true'
@@ -64,7 +64,7 @@ jobs:
       - name: Skip release already published
         if: steps.release-cache.outputs.cache-hit == 'true' && inputs.force != true
         run: |
-          echo "Official release ${{ steps.upstream.outputs.tag }} was already built successfully."
+          echo "Official release ${{ steps.upstream.outputs.tag }} with the current deployment configuration was already built successfully."
           echo "Use workflow_dispatch with force=true to rebuild it."
 
       - name: Check out exact official Toonflow release
@@ -76,7 +76,7 @@ jobs:
           path: source
           fetch-depth: 1
 
-      - name: Overlay Unraid deployment files
+      - name: Overlay deployment files
         if: steps.release-cache.outputs.cache-hit != 'true' || inputs.force == true
         shell: bash
         run: |
@@ -101,7 +101,7 @@ jobs:
           file: ./source/Dockerfile
           load: true
           push: false
-          tags: toonflow-unraid:release-test
+          tags: toonflow:release-test
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -116,7 +116,7 @@ jobs:
             -e TOONFLOW_TLS_SAN="DNS:localhost,IP:127.0.0.1" \
             -v "$RUNNER_TEMP/toonflow-data:/app/data" \
             -v "$RUNNER_TEMP/toonflow-certs:/etc/nginx/certs" \
-            toonflow-unraid:release-test
+            toonflow:release-test
 
           ready=0
           for _ in $(seq 1 90); do
@@ -159,8 +159,8 @@ jobs:
         run: |
           set -euo pipefail
           IMAGE="x1ngz/toonflow-unraid"
-          docker tag toonflow-unraid:release-test "${IMAGE}:latest"
-          docker tag toonflow-unraid:release-test "${IMAGE}:${RELEASE_TAG}"
+          docker tag toonflow:release-test "${IMAGE}:latest"
+          docker tag toonflow:release-test "${IMAGE}:${RELEASE_TAG}"
           docker push "${IMAGE}:${RELEASE_TAG}"
           docker push "${IMAGE}:latest"
           {
