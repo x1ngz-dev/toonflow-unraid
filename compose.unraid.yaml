@@ -1,0 +1,15 @@
+services:
+  toonflow:
+    image: x1ngz/toonflow-unraid:latest
+    container_name: toonflow
+    init: true
+    # No restart policy: let Unraid control automatic container startup.
+    ports:
+      - "${TOONFLOW_HOST_PORT:-3000}:8443"
+    environment:
+      TOONFLOW_SERVER_PORT: "3001"
+      TOONFLOW_TLS_SAN: "${TOONFLOW_TLS_SAN:-DNS:localhost,IP:127.0.0.1}"
+    volumes:
+      - "${TOONFLOW_DATA_PATH:-/mnt/user/appdata/toonflow/data}:/app/data"
+      - "${TOONFLOW_WORKSPACE_PATH:-/mnt/user/AI/Toonflow/workspaces}:/app/data/workspaces"
+      - "${TOONFLOW_CERT_PATH:-/mnt/user/appdata/toonflow/certs}:/etc/nginx/certs"
