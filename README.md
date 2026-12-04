@@ -1,182 +1,113 @@
 # Toonflow for Unraid
 
-An Unraid-focused Docker fork of [Toonflow](https://github.com/HBAI-Ltd/Toonflow-app), with compatibility fixes for running the application in an Unraid Docker environment.
+An Unraid-oriented container integration for the official [HBAI-Ltd/Toonflow-app](https://github.com/HBAI-Ltd/Toonflow-app).
 
-**Docker Hub:** [x1ngz/toonflow-unraid](https://hub.docker.com/r/x1ngz/toonflow-unraid)  
-**Docker image:** `x1ngz/toonflow-unraid:latest`
+The target deployment is **Unraid Docker GUI + a prebuilt Docker Hub image**. Unraid should pull the image; it should not compile Toonflow.
 
-This is an independent community fork maintained by **X1NGZ**. It is not an official Toonflow release.
+> This is an independent community project, not an official Toonflow release. The image and configuration are under development. Do not treat the image tag as production-ready until the CI build and deployment tests pass.
 
-## Important Notice — AI-Assisted Development
+## Current architecture
 
-This fork was developed with assistance from **OpenAI Codex**. Codex was used to help inspect, modify, troubleshoot, and build the Docker configuration and compatibility patches.
+- Official Toonflow server source and build process.
+- Nginx in the same container/network namespace as Toonflow.
+- Nginx HTTPS listener on container port `8443`, proxying to Toonflow on loopback `127.0.0.1:3001`.
+- Chromium installed for headless execution and smoke testing.
+- Persistent application data and workspace mounts.
+- Toonflow application process runs as the non-root `bun` user. The entrypoint only changes ownership of the mounted directory roots; it does not recursively chown user files.
+- LAN private-range allowlist in Nginx. Keep the published port private and do not expose it to the public internet.
 
-The image has been tested in the maintainer's Unraid environment, but this does not constitute a full security audit or guarantee compatibility with every system.
+**Important Browser Runtime distinction:** installing Chromium does not enable Toonflow's server-side Browser Tool. Official server source currently gates browser context on its runtime platform capability. Enabling that capability is a separate next development phase and is intentionally not patched in this phase.
 
-Please use it with care:
+## GitHub development flow
 
-- Review the Docker configuration and source changes before deploying.
-- Back up your application data and workspace files before installation or upgrades.
-- The Canvas SHA-256 fallback is regression-tested against Node's native crypto implementation in the Docker build workflow.
-- AI-assisted code can contain mistakes, bugs, or security weaknesses.
-- Test updates in a non-critical environment before relying on them.
-- Do not expose the application directly to the public internet without independently evaluating authentication, access controls, and network security.
+The `unraid-rebuild` branch is the clean development line.
 
-**Use at your own discretion. You are responsible for evaluating whether this software is suitable for your environment.**
+The container CI workflow:
+1. Checks out this integration repository.
+2. Checks out the official Toonflow source from `HBAI-Ltd/Toonflow-app`.
+3. Overlays this repository's Dockerfile, entrypoint, and Nginx configuration.
+4. Builds the image from the official source tree.
+5. Starts the container and smoke-tests HTTPS, Chromium, and writable persistent data.
 
-## What This Fork Changes
+The current CI workflow validates the build; it does not publish to Docker Hub yet. Publishing will be enabled after the image cleanup and smoke tests are complete.
 
-This fork follows the upstream Toonflow application and applies two compatibility fixes intended for Unraid deployments.
+## Unraid Docker GUI configuration
 
-### 1. Bun runtime — data directory permissions
-
-**Problem**
-
-The application could encounter file permission errors when Bun attempted to write application settings or temporary files under the mounted `/app/data` directory. An example error is:
-
-```text
-EACCES: Permission denied
-```
-
-**Fix**
-
-The customized container startup process corrects ownership of the required application data directories before starting the application as the non-root `bun` user.
-
-This is intended to allow Toonflow to write to Unraid host-mounted directories without running the application itself as root.
-
-### 2. Local network access over HTTP — browser compatibility
-
-**Problem**
-
-When Toonflow is opened through an Unraid server's local IP address over HTTP, the browser may not expose all Web Crypto APIs available in a secure context. In particular, the application may fail when calling `crypto.randomUUID()`.
-
-**Fix**
-
-A frontend compatibility patch provides a `crypto.randomUUID()` fallback based on `crypto.getRandomValues()`. The Canvas query layer also uses a SHA-256 fallback when `crypto.subtle.digest()` is unavailable, preserving the original SHA-256 output and pagination-cursor behavior. Together, these changes address the Web Crypto APIs used by Canvas when accessing Toonflow over a local HTTP connection.
-
-These are browser-compatibility fallbacks, not security controls. They do not provide HTTPS or replace proper network security; use them only for trusted local network access.
-
----
-
-## Installation on Unraid
-
-The following settings reflect the Unraid Docker configuration used to test this fork.
-
-### 1. Add the container
-
-In Unraid, open **Docker** and select **Add Container**.
-
-Configure the general settings as follows:
+Use **Docker → Add Container**. The following values are the intended template for the first published image. The new image is not ready to pull until CI passes and publishing is enabled.
 
 | Setting | Value |
 |---|---|
 | Name | `Toonflow` |
 | Repository | `x1ngz/toonflow-unraid:latest` |
 | Network Type | `Bridge` |
-| WebUI | `http://[IP]:[PORT:3000]` |
 | Extra Parameters | `--init` |
-| Post Arguments | Leave blank |
 | Privileged | Off |
-| Tailscale | Off |
+| Restart Policy | Unless stopped |
 
-Leave CPU pinning and fixed MAC address at their defaults unless your environment requires otherwise.
+### Port mapping
 
-### 2. Port mapping
+| Host Port | Container Port | Protocol |
+|---:|---:|---|
+| `3003` (or another unused LAN port) | `8443` | TCP |
 
-Add one TCP port mapping:
+Do **not** publish the internal Toonflow application port `3001`. Nginx reaches it through loopback inside the container.
 
-| Setting | Value |
+### Path mappings
+
+Use your own Unraid share paths. The paths below are examples:
+
+| Name | Host Path example | Container Path | Access |
+|---|---|---|---|
+| Application data | `/mnt/user/appdata/toonflow/data` | `/app/data` | Read/Write |
+| Workspaces | `/mnt/user/AI/Toonflow/workspaces` | `/app/data/workspaces` | Read/Write |
+| TLS certificates | `/mnt/user/appdata/toonflow/certs` | `/etc/nginx/certs` | Read/Write |
+
+Keep the Workspaces mapping nested under `/app/data` if you want application data and workspace files stored separately.
+
+### Environment variables
+
+| Key | Value |
 |---|---|
-| Host Port | `3000` |
-| Container Port | `3000` |
-| Protocol | TCP |
+| `TOONFLOW_SERVER_PORT` | `3001` |
+| `TOONFLOW_TLS_SAN` | `DNS:localhost,IP:127.0.0.1,IP:YOUR_UNRAID_LAN_IP` |
 
-### 3. Path mappings
+Replace `YOUR_UNRAID_LAN_IP` with the LAN IP used to access Toonflow. Set the SAN value before the first start if the entrypoint is going to generate a self-signed certificate.
 
-Add the following two **Read/Write** path mappings.
+If both `tls.crt` and `tls.key` already exist in the mapped certificate directory, the container uses them. If neither exists, it creates a persistent self-signed certificate. A self-signed certificate is encrypted transport but is not automatically trusted by client devices; install/trust your own CA-issued certificate on clients for a clean secure-context experience.
 
-**Application data**
+If a certificate was generated with the wrong SAN, replace the certificate/key pair with a correct pair. Changing the environment variable alone does not regenerate an existing certificate.
 
-| Setting | Value |
-|---|---|
-| Name | `appdata` |
-| Host Path | `/mnt/cache/appdata/Toonflow-app/data` |
-| Container Path | `/app/data` |
-| Access | Read/Write |
+## Security notes
 
-**Workspaces**
+- Nginx allows private IPv4/IPv6 ranges and denies other source addresses. This is an additional filter, not a substitute for Unraid firewall policy.
+- Do not publish the HTTPS port through a public reverse proxy or expose it to the internet.
+- Do not forward or trust client-supplied `X-Forwarded-For`, `X-Real-IP`, or `X-Toonflow-Local-Client` assertions.
+- Nginx rewrites the upstream Host/Origin/Referer to the loopback HTTP origin so the upstream request is seen as a same-origin loopback request. The browser-facing connection remains HTTPS.
+- The container is not privileged and does not require GPU passthrough for Chromium headless smoke tests.
 
-| Setting | Value |
-|---|---|
-| Name | `Workspaces` |
-| Host Path | `/mnt/cache/AI/Toonflow/workspaces` |
-| Container Path | `/app/data/workspaces` |
-| Access | Read/Write |
+## Development files
 
-These mappings keep application data and workspace files outside the container so they persist when the container is recreated.
+- `Dockerfile` — container image definition, based on the official Toonflow Dockerfile.
+- `docker-entrypoint.sh` — TLS certificate initialization, app startup, and Nginx supervision.
+- `docker/nginx.conf` — LAN-only HTTPS reverse proxy to loopback.
+- `compose.yaml` — local build/test Compose definition.
+- `compose.unraid.yaml` — image-only deployment reference; Unraid Docker GUI is the preferred deployment path.
+- `.github/workflows/container-ci.yml` — build and smoke-test workflow.
 
-**Important:** The Workspaces mapping is nested under the `/app/data` container path. Keep both mappings as shown if you want to use the same directory layout.
+## Next development phase: Browser Runtime
 
-### 4. Trusted networks for plugin management (optional)
+Investigate the official runtime gate separately:
+- `browserSupported` and `runtimeHost` behavior.
+- Browser context creation and browser API routes.
+- Chromium executable discovery and Puppeteer launch configuration.
+- Minimal opt-in patch, security boundary, and regression tests.
 
-By default, tool/plugin configuration remains restricted to Toonflow's original local-management check. To allow a private Unraid deployment to manage built-in tool settings from selected LAN or Tailscale clients, add this environment variable in the Unraid Docker template:
+Do not infer Browser Tool support from Chromium being installed or from Nginx/HTTPS working.
 
-| Setting | Value |
-|---|---|
-| Name | `TOONFLOW_TRUSTED_NETWORKS` |
-| Key | `TOONFLOW_TRUSTED_NETWORKS` |
-| Example Value | `192.168.1.0/24,100.101.102.103/32` |
+## Upstream
 
-The value is a comma-separated list of IPv4 or IPv6 CIDR networks. Replace the example LAN subnet with your actual home subnet. Replace `100.101.102.103/32` with the Tailscale IP address of each device that should be allowed to manage tools. Use `/32` for one IPv4 device; add multiple addresses separated by commas when needed.
+- Official project: https://github.com/HBAI-Ltd/Toonflow-app
+- This integration repository: https://github.com/x1ngz-dev/toonflow-unraid
+- Intended Docker Hub repository: https://hub.docker.com/r/x1ngz/toonflow-unraid
 
-For convenience, a broader Tailscale CGNAT range such as `100.64.0.0/10` can be used, but it is much broader than a single tailnet device address. Prefer specific Tailscale device IPs or a narrowly scoped subnet whenever possible.
-
-Leave the variable unset or empty to keep the original local-only behavior. Changes require recreating/restarting the container.
-
-**Security notes**
-- This setting grants tool configuration access, including the ability to save API keys. Only list networks/devices you trust.
-- The permission check uses the TCP peer address seen by the Toonflow container and does not trust client-supplied forwarding headers. If you put a reverse proxy or another network layer in front of Toonflow, verify which source address reaches the container before relying on this setting.
-- Keep Toonflow private. This setting is not a substitute for authentication, firewall rules, Tailscale ACLs, or safe network design, and must not be used to expose the service to the public internet.
-- The existing same-origin check and multi-tenant restrictions remain in place. This setting only broadens the trusted source-network check for tool configuration; it does not make arbitrary remote clients trusted.
-
-### 5. Start Toonflow
-
-Click **Apply** and wait for the image to download and the container to start.
-
-Open the WebUI at:
-
-```text
-http://YOUR-UNRAID-IP:3000
-```
-
-Replace `YOUR-UNRAID-IP` with the local IP address of your Unraid server.
-
----
-
-## Updating
-
-The recommended image is:
-
-```text
-x1ngz/toonflow-unraid:latest
-```
-
-This fork is intended to track upstream Toonflow changes while reapplying the Unraid compatibility fixes during the image build. Upstream changes can introduce regressions or require updates to the patches.
-
-Before updating:
-
-1. Back up `/mnt/cache/appdata/Toonflow-app/data`.
-2. Back up `/mnt/cache/AI/Toonflow/workspaces`.
-3. Pull the updated image in Unraid.
-4. Check the container logs and verify that the WebUI and existing projects work as expected.
-
-Do not assume that every upstream update is automatically compatible.
-
-## Credits
-
-- **Original project:** [HBAI-Ltd/Toonflow-app](https://github.com/HBAI-Ltd/Toonflow-app)
-- **Docker Hub image:** [x1ngz/toonflow-unraid](https://hub.docker.com/r/x1ngz/toonflow-unraid)
-- **Unraid integration and compatibility modifications:** X1NGZ
-- **AI development assistance:** OpenAI Codex
-
-This is an independent fork and is not affiliated with, endorsed by, or officially maintained by the Toonflow project. Original trademarks, copyrights, and third-party components remain the property of their respective owners.
+This is an independent integration project and is not affiliated with or endorsed by the Toonflow project.
