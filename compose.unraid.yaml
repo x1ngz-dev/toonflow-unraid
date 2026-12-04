@@ -1,0 +1,16 @@
+services:
+  toonflow:
+    image: x1ngz/toonflow-unraid:latest
+    container_name: toonflow
+    init: true
+    restart: unless-stopped
+    ports:
+      - "3003:8443"
+    environment:
+      TOONFLOW_SERVER_PORT: "3001"
+      # Replace with the DNS/IP SANs that match the URL used by your clients.
+      TOONFLOW_TLS_SAN: "DNS:localhost,IP:127.0.0.1,IP:YOUR_UNRAID_LAN_IP"
+    volumes:
+      - /mnt/user/appdata/toonflow/data:/app/data
+      - /mnt/user/AI/Toonflow/workspaces:/app/data/workspaces
+      - /mnt/user/appdata/toonflow/certs:/etc/nginx/certs
