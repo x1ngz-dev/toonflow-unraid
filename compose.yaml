@@ -1,12 +1,14 @@
 services:
   toonflow:
-    build: .
+    image: x1ngz/toonflow-unraid:latest
+    container_name: toonflow
     init: true
-    restart: unless-stopped
     ports:
-      - "127.0.0.1:3000:3000"
+      - "${TOONFLOW_HOST_PORT:-3000}:8443"
+    environment:
+      TOONFLOW_SERVER_PORT: "3001"
+      TOONFLOW_TLS_SAN: "${TOONFLOW_TLS_SAN:-DNS:localhost,IP:127.0.0.1}"
     volumes:
-      - toonflowData:/app/data
-
-volumes:
-  toonflowData:
+      - "${TOONFLOW_DATA_PATH:-./data}:/app/data"
+      - "${TOONFLOW_WORKSPACE_PATH:-./workspaces}:/app/data/workspaces"
+      - "${TOONFLOW_CERT_PATH:-./certs}:/etc/nginx/certs"
