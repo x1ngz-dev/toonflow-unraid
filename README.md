@@ -1,8 +1,21 @@
-# Toonflow for Unraid
+# Toonflow Docker Deployment
 
-以官方 [HBAI-Ltd/Toonflow-app](https://github.com/HBAI-Ltd/Toonflow-app) 為唯一應用程式來源，提供 Unraid Docker Compose Manager 使用的部署整合。
+以官方 [HBAI-Ltd/Toonflow-app](https://github.com/HBAI-Ltd/Toonflow-app) 為唯一應用程式來源，提供可透過 Docker Compose 部署的容器整合。
 
-這不是 Toonflow 官方發行版，也不修改 Toonflow 的應用程式功能。目標是讓 Unraid 使用 Docker Hub 預先建置的映像檔，不在 NAS 上編譯。
+本專案著重於容器建置、資料持久化與 LAN HTTPS 入口。應用程式功能及其支援範圍均以官方 Toonflow 版本為準。
+
+## 適用環境
+
+適用於支援 Docker Compose 與 Bind Mount 的 NAS 或 Linux 主機，例如：
+
+- Unraid
+- OpenMediaVault
+- TrueNAS SCALE
+- Synology Container Manager
+- QNAP Container Station
+- 一般 Linux Docker 主機
+
+各平台的 Compose 操作介面與路徑管理方式不同，請依平台調整主機端資料路徑。
 
 ## 更新策略
 
@@ -12,71 +25,73 @@
 - 建置與基本啟動測試成功後，才推送 Docker Hub。
 - Docker Hub 更新兩個標籤：`latest` 與官方版本標籤（例如 `v2.0.12`）。
 - 同一官方版本不會在每次排程重複建置；需要重建時可在 GitHub Actions 手動執行並啟用 Force rebuild。
-- Unraid 只需拉取 `x1ngz/toonflow-unraid:latest`；若要固定版本，可使用對應的官方版本 tag。
+- 部署時可使用 `x1ngz/toonflow-unraid:latest`；若要固定版本，可使用對應的官方版本 tag。
 
 目前查到的官方最新 Release：[`v2.0.12`](https://github.com/HBAI-Ltd/Toonflow-app/releases/tag/v2.0.12)（2026-11-27）。後續以官方 Latest Release 為準。
 
 ## 部署架構
 
-- 官方 Toonflow Server，保留官方建置流程與應用程式 Source。
+- 使用官方 Toonflow Server，保留官方建置流程與應用程式 Source。
 - Nginx 與 Toonflow 位於同一容器，提供 HTTPS 入口（容器 TCP `8443`），反向代理至容器內的 Toonflow Server（`127.0.0.1:3001`）。
 - TLS 憑證可掛載自有憑證；若憑證目錄沒有憑證，EntryPoint 會建立持久化的自簽憑證。
 - Toonflow 以非 root 的 `bun` 使用者執行。
-- Appdata、Workspace、憑證分開掛載至 Unraid Host。
-- Nginx 僅允許私有網段來源；請勿將服務公開到網際網路。
+- App data、Workspace、憑證分開掛載，方便備份與管理。
+- HTTPS 入口僅允許私有網段來源，建議維持 LAN 使用，不要直接公開到網際網路。
 
-**功能界線：**本專案只處理容器、持久化與 LAN HTTPS 部署，不修改官方應用程式 Source 來開啟尚未支援的功能。官方 Server Runtime 目前會限制 Browser Tool；安裝 Chromium 或設定 HTTPS 都不代表 Browser Runtime 已啟用。因此映像不額外安裝 Chromium，也不宣稱支援官方 Server Runtime 尚未提供的 Browser Tool。MCP、裝置互聯等功能仍以官方程式實際支援及各自的網路設定為準。
+## Docker Compose 部署
 
-## Unraid Docker Compose Manager
+使用專案根目錄的 `compose.yaml`。此設定不指定 Docker restart policy，容器啟動與自動重啟策略可交由 NAS 或 Docker 管理介面控制。
 
-使用 `compose.unraid.yaml`。此檔案刻意不設定 Docker restart policy，由 Unraid 自己管理容器開機自動啟動，避免服務出錯時無限重啟妨礙除錯。
+先複製環境變數範例：
 
-Compose 可透過專案 `.env` 檔案或 Compose Manager 提供的變數欄位覆寫以下預設值：
+```bash
+cp .env.example .env
+```
+
+再依主機環境調整 `.env` 中的資料路徑與 TLS SAN。預設使用 Compose 專案目錄下的相對路徑：
 
 | 變數 | 預設值 | 用途 |
 |---|---|---|
-| `TOONFLOW_HOST_PORT` | `3000` | Unraid Host 對外 TCP Port，容器內固定為 `8443` |
-| `TOONFLOW_DATA_PATH` | `/mnt/user/appdata/toonflow/data` | Toonflow 持久化資料 |
-| `TOONFLOW_WORKSPACE_PATH` | `/mnt/user/AI/Toonflow/workspaces` | 專案工作區 |
-| `TOONFLOW_CERT_PATH` | `/mnt/user/appdata/toonflow/certs` | TLS 憑證與私鑰 |
+| `TOONFLOW_HOST_PORT` | `3000` | 主機對外 HTTPS TCP Port，容器內固定為 `8443` |
+| `TOONFLOW_DATA_PATH` | `./data` | Toonflow 持久化資料 |
+| `TOONFLOW_WORKSPACE_PATH` | `./workspaces` | 專案工作區 |
+| `TOONFLOW_CERT_PATH` | `./certs` | TLS 憑證與私鑰 |
 | `TOONFLOW_TLS_SAN` | `DNS:localhost,IP:127.0.0.1` | 新憑證的 SAN；需加入用戶端實際使用的 LAN IP 或 DNS |
 
 範例 `.env`：
 
 ```dotenv
 TOONFLOW_HOST_PORT=3000
-TOONFLOW_DATA_PATH=/mnt/user/appdata/toonflow/data
-TOONFLOW_WORKSPACE_PATH=/mnt/user/AI/Toonflow/workspaces
-TOONFLOW_CERT_PATH=/mnt/user/appdata/toonflow/certs
-TOONFLOW_TLS_SAN=DNS:localhost,IP:127.0.0.1,IP:YOUR_UNRAID_LAN_IP
+TOONFLOW_DATA_PATH=./data
+TOONFLOW_WORKSPACE_PATH=./workspaces
+TOONFLOW_CERT_PATH=./certs
+TOONFLOW_TLS_SAN=DNS:localhost,IP:127.0.0.1,IP:192.168.1.10
 ```
 
-首次啟動前，請將 `YOUR_UNRAID_LAN_IP` 換成實際 Unraid LAN IP。憑證 SAN 必須符合瀏覽器使用的連線網址。若既有憑證已經存在，單純修改 SAN 不會自動重新簽發；需自行替換憑證與私鑰。
+請將範例中的 IP 或 DNS 名稱換成用戶端實際使用的連線位址。憑證 SAN 必須符合瀏覽器使用的網址。若既有憑證已經存在，單純修改 SAN 不會自動重新簽發；需自行替換憑證與私鑰。
+
+啟動：
+
+```bash
+docker compose up -d
+```
 
 ### Port 與 Volume
 
 - Host TCP `3000`（可調整）映射至容器 TCP `8443`。
-- 不要將內部 Toonflow Port `3001` 映射到 Host。
-- Workspace 掛載在 `/app/data/workspaces`，可與其他 Appdata 分開管理。
+- Toonflow 內部 Port `3001` 不需映射到 Host。
+- Workspace 掛載在 `/app/data/workspaces`，可與其他持久化資料分開管理。
 - 憑證目錄需同時包含 `tls.crt` 與 `tls.key`；若兩者都不存在，容器會產生自簽憑證。
 
 自簽憑證只提供傳輸加密，不會自動被用戶端信任。若要避免瀏覽器憑證警告，請在用戶端信任對應 CA，或掛載受信任的憑證。
 
-## 安全與限制
-
-- Nginx 允許私有 IPv4/IPv6 網段，其他來源拒絕；這是額外的來源限制，不取代 Unraid 防火牆。
-- 僅供 LAN 使用，不要透過公開反向代理或路由器 Port Forwarding 對外開放。
-- 不信任用戶端自行提供的 `X-Forwarded-For`、`X-Real-IP` 或 `X-Toonflow-Local-Client`。
-- 不需要 GPU passthrough；本專案不提供 GPU 推論服務。
-- 官方未支援的功能不會透過修改應用程式 Source 強行開啟。
-
 ## 專案檔案
 
-- `Dockerfile`：以官方 Dockerfile 為基礎的容器部署定義。
-- `docker-entrypoint.sh`：憑證初始化、啟動 Toonflow 與監督 Nginx。
+- `Dockerfile`：容器建置定義。
+- `docker-entrypoint.sh`：憑證初始化與容器啟動流程。
 - `docker/nginx.conf`：LAN HTTPS 反向代理。
-- `compose.unraid.yaml`：Unraid Compose Manager 使用的 Image-only 部署檔。
-- `.env.example`：Host Port、路徑與憑證 SAN 預設值範例。
+- `compose.yaml`：Docker Compose 部署設定。
+- `.env.example`：主機 Port、資料路徑與憑證 SAN 範例。
 - `.github/workflows/upstream-release.yml`：定期追蹤官方 Release、建置測試並發布 Docker Hub。
 
 ## 相關連結
