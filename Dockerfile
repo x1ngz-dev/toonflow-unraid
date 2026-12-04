@@ -2,8 +2,7 @@ FROM oven/bun:1.4.5
 
 WORKDIR /app
 
-# Official Toonflow server plus the minimum Unraid-facing HTTPS proxy runtime.
-# No Chromium or application-source feature patches are added here.
+# Official Toonflow server with an HTTPS reverse-proxy entry point.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
       ca-certificates curl ffmpeg gosu nginx openssl \
