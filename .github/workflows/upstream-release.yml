@@ -1,0 +1,166 @@
+name: Build official Toonflow release for Unraid
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild and republish even if this upstream release was already built
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: toonflow-upstream-release
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out integration configuration
+        uses: actions/checkout@v4
+        with:
+          ref: unraid-rebuild
+          path: custom
+
+      - name: Resolve official latest release
+        id: upstream
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const release = await github.rest.repos.getLatestRelease({
+              owner: "HBAI-Ltd",
+              repo: "Toonflow-app"
+            });
+            if (release.data.draft || release.data.prerelease || !release.data.tag_name) {
+              core.setFailed("Official latest release is not a stable published release.");
+              return;
+            }
+            core.setOutput("tag", release.data.tag_name);
+            core.setOutput("published_at", release.data.published_at || "");
+
+      - name: Restore upstream release build marker
+        id: release-cache
+        uses: actions/cache@v4
+        with:
+          path: .cache/upstream-release
+          key: toonflow-upstream-release-${{ steps.upstream.outputs.tag }}
+
+      - name: Record release marker
+        if: steps.release-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p .cache/upstream-release
+          printf '%s\n' "${{ steps.upstream.outputs.tag }}" > .cache/upstream-release/tag
+
+      - name: Skip release already published
+        if: steps.release-cache.outputs.cache-hit == 'true' && inputs.force != true
+        run: |
+          echo "Official release ${{ steps.upstream.outputs.tag }} was already built successfully."
+          echo "Use workflow_dispatch with force=true to rebuild it."
+
+      - name: Check out exact official Toonflow release
+        if: steps.release-cache.outputs.cache-hit != 'true' || inputs.force == true
+        uses: actions/checkout@v4
+        with:
+          repository: HBAI-Ltd/Toonflow-app
+          ref: ${{ steps.upstream.outputs.tag }}
+          path: source
+          fetch-depth: 1
+
+      - name: Overlay Unraid deployment files
+        if: steps.release-cache.outputs.cache-hit != 'true' || inputs.force == true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp custom/Dockerfile source/Dockerfile
+          cp custom/docker-entrypoint.sh source/docker-entrypoint.sh
+          mkdir -p source/docker
+          cp custom/docker/nginx.conf source/docker/nginx.conf
+          bash -n source/docker-entrypoint.sh
+          echo "Official release: ${{ steps.upstream.outputs.tag }}"
+          echo "Official source commit: $(git -C source rev-parse HEAD)"
+
+      - name: Set up Docker Buildx
+        if: steps.release-cache.outputs.cache-hit != 'true' || inputs.force == true
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image from official release
+        if: steps.release-cache.outputs.cache-hit != 'true' || inputs.force == true
+        uses: docker/build-push-action@v6
+        with:
+          context: ./source
+          file: ./source/Dockerfile
+          load: true
+          push: false
+          tags: toonflow-unraid:release-test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Start container and test HTTPS and persistent data
+        if: steps.release-cache.outputs.cache-hit != 'true' || inputs.force == true
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/toonflow-data" "$RUNNER_TEMP/toonflow-certs"
+          docker run -d --name toonflow-release-test \
+            -p 18443:8443 \
+            -e TOONFLOW_TLS_SAN="DNS:localhost,IP:127.0.0.1" \
+            -v "$RUNNER_TEMP/toonflow-data:/app/data" \
+            -v "$RUNNER_TEMP/toonflow-certs:/etc/nginx/certs" \
+            toonflow-unraid:release-test
+
+          ready=0
+          for _ in $(seq 1 90); do
+            if curl --silent --insecure --fail https://127.0.0.1:18443/ >/dev/null; then
+              ready=1
+              break
+            fi
+            if [[ "$(docker inspect -f '{{.State.Running}}' toonflow-release-test)" != "true" ]]; then
+              docker logs toonflow-release-test
+              exit 1
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "1" ]]; then
+            docker logs toonflow-release-test
+            exit 1
+          fi
+          docker exec --user bun toonflow-release-test bash -lc 'touch /app/data/release-write-test && test -f /app/data/release-write-test'
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker logs toonflow-release-test || true
+
+      - name: Remove test container
+        if: always()
+        run: docker rm -f toonflow-release-test || true
+
+      - name: Log in to Docker Hub
+        if: (steps.release-cache.outputs.cache-hit != 'true' || inputs.force == true) && success()
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Publish latest and official version tags
+        if: (steps.release-cache.outputs.cache-hit != 'true' || inputs.force == true) && success()
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          set -euo pipefail
+          IMAGE="x1ngz/toonflow-unraid"
+          docker tag toonflow-unraid:release-test "${IMAGE}:latest"
+          docker tag toonflow-unraid:release-test "${IMAGE}:${RELEASE_TAG}"
+          docker push "${IMAGE}:${RELEASE_TAG}"
+          docker push "${IMAGE}:latest"
+          {
+            echo "### Docker Hub publish"
+            echo "- Upstream release: ${RELEASE_TAG}"
+            echo "- Image: ${IMAGE}:latest"
+            echo "- Version: ${IMAGE}:${RELEASE_TAG}"
+          } >> "$GITHUB_STEP_SUMMARY"
